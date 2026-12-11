@@ -5,9 +5,11 @@ import {
   Globe, BookOpen, Kanban, Puzzle, CheckCircle2, Loader2, HelpCircle
 } from 'lucide-react';
 import { BACKEND_URL } from '../services/apiClient';
+import ExtensionModal from '../components/ExtensionModal';
 
 export default function LandingPage() {
   const navigate = useNavigate();
+  const [extOpen, setExtOpen] = useState(false);
 
   // Testador Público Aberto (Sem necessidade de login)
   const [tituloVaga, setTituloVaga] = useState('');
@@ -354,9 +356,17 @@ export default function LandingPage() {
                 <Puzzle size={24} color="#60a5fa" />
               </div>
               <h3 style={{ fontSize: '1.12rem', marginBottom: '0.45rem', color: '#fff' }}>Portfólio Web + Extensão Chrome</h3>
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '0.85rem' }}>
                 Publique seu portfólio online em 1 clique e use nossa extensão Chrome assistiva para preencher formulários da Gupy/LinkedIn com revisão humana.
               </p>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setExtOpen(true)}
+                style={{ fontSize: '0.82rem', padding: '0.45rem 0.85rem' }}
+              >
+                <Puzzle size={14} aria-hidden="true" /> Instalar Extensão Chrome
+              </button>
             </article>
           </div>
         </section>
@@ -403,6 +413,7 @@ export default function LandingPage() {
       <footer style={{ borderTop: '1px solid var(--border-color)', padding: '1.5rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
         Carreira IA — Plataforma Brasileira de Currículos ATS, Match de Vagas e Preparação para Entrevistas.
       </footer>
+      <ExtensionModal open={extOpen} onClose={() => setExtOpen(false)} />
     </div>
   );
 }

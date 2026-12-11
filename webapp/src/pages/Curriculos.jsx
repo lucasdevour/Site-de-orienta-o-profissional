@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Briefcase, Download, Globe, ExternalLink, Copy, CheckCircle2, Loader2 } from 'lucide-react';
 import Stepper from '../components/Stepper';
-import { BACKEND_URL, authFetch, getUserEmail } from '../services/apiClient';
+import ExtensionModal from '../components/ExtensionModal';
+import { authFetch, getUserEmail } from '../services/apiClient';
 import { publicarPortfolioAPI } from '../services/aiService';
 
 export default function Curriculos() {
   const [publicando, setPublicando] = useState(false);
   const [linkPortfolio, setLinkPortfolio] = useState('');
   const [copiado, setCopiado] = useState(false);
+  const [extOpen, setExtOpen] = useState(false);
 
   const handlePublicarPortfolio = async () => {
     setPublicando(true);
@@ -56,14 +58,13 @@ export default function Curriculos() {
             {publicando ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Globe size={15} aria-hidden="true" />}
             {publicando ? 'Publicando...' : 'Publicar Portfólio'}
           </button>
-          <a
-            href={`${BACKEND_URL}/extensao-chrome.zip`}
-            download="carreira-ia-extensao-chrome.zip"
+          <button
+            type="button"
+            onClick={() => setExtOpen(true)}
             className="btn-secondary"
-            style={{ textDecoration: 'none' }}
           >
             <Download size={15} aria-hidden="true" /> Extensão Chrome
-          </a>
+          </button>
           <Link to="/app/robo" className="btn-secondary" style={{ textDecoration: 'none' }}>
             <Briefcase size={15} aria-hidden="true" /> Vagas &amp; Match
           </Link>
@@ -108,6 +109,7 @@ export default function Curriculos() {
       )}
 
       <Stepper />
+      <ExtensionModal open={extOpen} onClose={() => setExtOpen(false)} />
     </div>
   );
 }

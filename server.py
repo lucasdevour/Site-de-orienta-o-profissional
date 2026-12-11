@@ -838,6 +838,17 @@ def download_extensao_chrome():
             caminho = os.path.join(ext_dir, nome)
             if os.path.exists(caminho):
                 zf.write(caminho, arcname=f"carreira-ia-extensao/{nome}")
+        leia_me = (
+            "Carreira IA - Extensao Chrome (Auto-Preenchimento)\n"
+            "===================================================\n\n"
+            "Como instalar no Google Chrome:\n"
+            "1. Extraia este arquivo .zip para uma pasta no seu computador.\n"
+            "2. Abra chrome://extensions no navegador Chrome.\n"
+            "3. Ative o 'Modo do desenvolvedor' (canto superior direito).\n"
+            "4. Clique em 'Carregar sem compactacao' e selecione a pasta extraida.\n"
+            "5. Clique no icone da extensao e conecte com seu e-mail e senha do Carreira IA.\n"
+        )
+        zf.writestr("carreira-ia-extensao/COMO_INSTALAR.txt", leia_me)
     buf.seek(0)
     return StreamingResponse(
         buf,

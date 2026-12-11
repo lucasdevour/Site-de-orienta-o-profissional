@@ -36,9 +36,15 @@ document.getElementById('btn-login').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, senha })
     });
-    const data = await resp.json();
+    const text = await resp.text();
+    let data = {};
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return setStatus('Servidor inicializando. Tente novamente em 15 segundos.', true);
+    }
     if (!resp.ok || !data.token) {
-      return setStatus(data.detail || 'Falha no login.', true);
+      return setStatus(data.detail || 'Falha no login. Verifique seu e-mail e senha.', true);
     }
     chrome.storage.local.set({ email: data.email, token: data.token }, () => {
       updateUI(data.email, data.token);
