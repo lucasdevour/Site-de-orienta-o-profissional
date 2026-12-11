@@ -10,11 +10,14 @@ import {
   CheckCircle2,
   Wand2,
   Upload,
-  Loader2
+  Loader2,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { otimizarCurriculo, gerarCurriculoSobMedidaIA } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
 import { authFetch, getUserEmail } from '../services/apiClient';
+import ResumeLivePreview from './ResumeLivePreview';
 
 const INICIAL_DATA = {
   nome: '', idade: '', nacionalidade: 'Brasileiro(a)', estado_civil: 'Solteiro(a)',
@@ -71,6 +74,10 @@ export default function Stepper() {
   // Gallery States
   const [copiedSection, setCopiedSection] = useState(null);
   const [activeTab, setActiveTab] = useState('modelos'); // 'modelos' | 'ia' | 'copia'
+
+  // Live Preview A4 (reactive-resume / magic-resume)
+  const [showPreview, setShowPreview] = useState(true);
+  const [previewTemplateId, setPreviewTemplateId] = useState('1');
 
   useEffect(() => {
     const carregarDados = async () => {
@@ -275,29 +282,48 @@ export default function Stepper() {
             </p>
           )}
         </div>
-        <label style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '8px',
-          background: 'var(--gradient-emerald)',
-          color: 'white',
-          padding: '0.6rem 1.1rem',
-          borderRadius: '10px',
-          fontSize: '0.84rem',
-          fontWeight: 700,
-          cursor: importandoPdf ? 'wait' : 'pointer'
-        }}>
-          {importandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-          {importandoPdf ? 'Lendo PDF...' : 'Importar Currículo PDF'}
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            onChange={handleImportarPDF}
-            disabled={importandoPdf}
-            style={{ display: 'none' }}
-          />
-        </label>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: 'var(--gradient-emerald)',
+            color: 'white',
+            padding: '0.6rem 1.1rem',
+            borderRadius: '10px',
+            fontSize: '0.84rem',
+            fontWeight: 700,
+            cursor: importandoPdf ? 'wait' : 'pointer'
+          }}>
+            {importandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+            {importandoPdf ? 'Lendo PDF...' : 'Importar Currículo PDF'}
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={handleImportarPDF}
+              disabled={importandoPdf}
+              style={{ display: 'none' }}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowPreview(!showPreview)}
+            style={{ padding: '0.58rem 0.95rem', fontSize: '0.82rem' }}
+          >
+            {showPreview ? <EyeOff size={15} /> : <Eye size={15} />}
+            {showPreview ? 'Ocultar Prévia A4' : 'Mostrar Prévia A4 ao Vivo'}
+          </button>
+        </div>
       </div>
+
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: showPreview ? 'repeat(auto-fit, minmax(340px, 1fr))' : '1fr',
+        gap: '1.5rem',
+        alignItems: 'start'
+      }}>
+      <div>
 
       {/* Barra de Etapas Clicável */}
       <div style={{
@@ -830,6 +856,35 @@ export default function Stepper() {
             <Check size={16} /> Salvar Currículo no Perfil
           </button>
         )}
+      </div>
+      </div>
+
+      {/* Painel Live Preview A4 ao Vivo */}
+      {showPreview && (
+        <div style={{ position: 'sticky', top: '1rem' }}>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.5rem',
+            marginBottom: '0.65rem'
+          }}>
+            <span className="badge badge-primary" style={{ fontSize: '0.72rem' }}>
+              👁️ Live Preview A4 em Tempo Real
+            </span>
+            <select
+              value={previewTemplateId}
+              onChange={(e) => setPreviewTemplateId(e.target.value)}
+              style={{ width: 'auto', padding: '5px 10px', fontSize: '0.78rem' }}
+            >
+              {TEMPLATES.map((t) => (
+                <option key={t.id} value={t.id}>{t.nome}</option>
+              ))}
+            </select>
+          </div>
+          <ResumeLivePreview data={formData} templateId={previewTemplateId} />
+        </div>
+      )}
       </div>
     </div>
   );

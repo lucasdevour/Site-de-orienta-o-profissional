@@ -91,32 +91,62 @@ def sanitizar_texto_ia(texto: str, max_chars: int = 6000) -> str:
 
 
 def chamar_llm_seguro(system_prompt: str, user_prompt: str, temperature: float = 0.3) -> Optional[str]:
-    """Executa chamada à API DeepSeek exclusivamente do lado do servidor."""
-    api_key = os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY)
-    if not api_key:
-        return None
-    try:
-        resp = requests.post(
-            DEEPSEEK_URL,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}"
-            },
-            json={
-                "model": "deepseek-chat",
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                "temperature": temperature
-            },
-            timeout=35
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            return data["choices"][0]["message"]["content"]
-    except Exception as e:
-        print(f"Erro no proxy LLM: {e}")
+    """
+    Motor Multi-LLM com Fallback Automático (inspirado em srbhr/Resume-Matcher):
+    Tenta em cascata DeepSeek -> Groq -> OpenAI -> Gemini usando variáveis de ambiente do servidor.
+    """
+    provedores_openai_compat = [
+        ("DeepSeek", os.getenv("DEEPSEEK_API_KEY", DEEPSEEK_API_KEY), DEEPSEEK_URL, "deepseek-chat"),
+        ("Groq", os.getenv("GROQ_API_KEY", ""), "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+        ("OpenAI", os.getenv("OPENAI_API_KEY", ""), "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+    ]
+
+    for nome, api_key, url, model in provedores_openai_compat:
+        if not api_key:
+            continue
+        try:
+            resp = requests.post(
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}"
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt}
+                    ],
+                    "temperature": temperature
+                },
+                timeout=30
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return data["choices"][0]["message"]["content"]
+        except Exception as e:
+            print(f"Fallback Multi-LLM ({nome} falhou): {e}")
+
+    # Fallback para Google Gemini REST API se GEMINI_API_KEY estiver configurada
+    gemini_key = os.getenv("GEMINI_API_KEY", "")
+    if gemini_key:
+        try:
+            url_gemini = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            resp = requests.post(
+                url_gemini,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+                    "generationConfig": {"temperature": temperature}
+                },
+                timeout=30
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            print(f"Fallback Multi-LLM (Gemini falhou): {e}")
+
     return None
 
 

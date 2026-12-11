@@ -3,7 +3,7 @@ import {
   Loader2, Search, Sparkles, ExternalLink, Copy, CheckCircle2,
   Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus
 } from 'lucide-react';
-import { gerarCurriculoSobMedidaIA } from '../services/aiService';
+import { gerarCurriculoSobMedidaIA, avaliarEntrevistaSTAR } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
 import { authFetch, getUserEmail } from '../services/apiClient';
 
@@ -31,11 +31,26 @@ export default function Robo() {
   const [curriculoBase, setCurriculoBase] = useState({});
   const [vagas, setVagas] = useState([]);
 
-  // Filtros de busca
+  // Filtros de busca (inclui Funnel Screening de Modalidade e Nível)
   const [buscaConfig, setBuscaConfig] = useState({
     estado: 'SC',
     cidade: 'Itajaí',
-    termos: ''
+    termos: '',
+    modalidade: 'todos',
+    nivel_filtro: 'todos'
+  });
+
+  // Simulador Interativo de Entrevista por Voz (IntervueAI + Banco STAR)
+  const [respostasEntrevista, setRespostasEntrevista] = useState({});
+  const [avaliacoesEntrevista, setAvaliacoesEntrevista] = useState({});
+  const [avaliandoIdx, setAvaliandoIdx] = useState(null);
+  const [gravandoIdx, setGravandoIdx] = useState(null);
+  const [historiasStar, setHistoriasStar] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('bancoHistoriasStar') || '[]');
+    } catch {
+      return [];
+    }
   });
 
   // Modo colar vaga avulsa (Gupy, LinkedIn, WhatsApp)
@@ -121,6 +136,8 @@ export default function Robo() {
           estado: config.estado,
           cidade: config.cidade,
           termos: config.termos,
+          modalidade: config.modalidade || 'todos',
+          nivel_filtro: config.nivel_filtro || 'todos',
           curriculo: curr
         })
       });
@@ -242,6 +259,55 @@ export default function Robo() {
     if (!texto) return;
     navigator.clipboard.writeText(texto);
     copiarFeedback(`${label} copiado!`);
+  };
+
+  const iniciarReconhecimentoVoz = (idx) => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert('Seu navegador não suporta reconhecimento de voz nativo. Use o Google Chrome/Edge ou digite sua resposta abaixo.');
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'pt-BR';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    setGravandoIdx(idx);
+
+    recognition.onresult = (event) => {
+      const transcricao = event.results[0][0].transcript;
+      setRespostasEntrevista((prev) => ({
+        ...prev,
+        [idx]: `${prev[idx] ? prev[idx] + ' ' : ''}${transcricao}`
+      }));
+    };
+    recognition.onerror = () => setGravandoIdx(null);
+    recognition.onend = () => setGravandoIdx(null);
+    recognition.start();
+  };
+
+  const avaliarResposta = async (idx, pergunta) => {
+    const resp = respostasEntrevista[idx] || '';
+    if (resp.trim().length < 10) {
+      alert('Fale no microfone ou digite sua resposta antes de avaliar.');
+      return;
+    }
+    setAvaliandoIdx(idx);
+    try {
+      const res = await avaliarEntrevistaSTAR(pergunta, resp, vagaSelecionada?.titulo || 'Vaga');
+      setAvaliacoesEntrevista((prev) => ({ ...prev, [idx]: res }));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setAvaliandoIdx(null);
+    }
+  };
+
+  const salvarHistoriaNoBanco = (pergunta, texto) => {
+    if (!texto) return;
+    const novaLista = [{ pergunta, historia: texto, data: new Date().toLocaleDateString('pt-BR') }, ...historiasStar].slice(0, 12);
+    setHistoriasStar(novaLista);
+    localStorage.setItem('bancoHistoriasStar', JSON.stringify(novaLista));
+    copiarFeedback('História STAR salva no seu Banco Pessoal!');
   };
 
   if (loading) {
@@ -381,6 +447,35 @@ export default function Robo() {
                 onChange={e => setBuscaConfig({ ...buscaConfig, termos: e.target.value })}
                 placeholder="Ex: Analista Financeiro, Logística, Vendas"
               />
+            </div>
+          </div>
+
+          {/* Filtros Duros de Modalidade e Nível (Funnel Screening) */}
+          <div className="grid-2" style={{ marginBottom: '1rem' }}>
+            <div className="input-group" style={{ marginBottom: 0 }}>
+              <label>Modalidade de Trabalho</label>
+              <select
+                value={buscaConfig.modalidade}
+                onChange={(e) => setBuscaConfig({ ...buscaConfig, modalidade: e.target.value })}
+              >
+                <option value="todos">Todas (Remoto, Híbrido ou Presencial)</option>
+                <option value="remoto">Somente Remoto / Home Office</option>
+                <option value="hibrido">Híbrido</option>
+                <option value="presencial">Presencial</option>
+              </select>
+            </div>
+            <div className="input-group" style={{ marginBottom: 0 }}>
+              <label>Nível / Senioridade</label>
+              <select
+                value={buscaConfig.nivel_filtro}
+                onChange={(e) => setBuscaConfig({ ...buscaConfig, nivel_filtro: e.target.value })}
+              >
+                <option value="todos">Todos os Níveis</option>
+                <option value="estagio">Estágio / Jovem Aprendiz</option>
+                <option value="junior">Júnior / Auxiliar / Assistente</option>
+                <option value="pleno">Pleno / Analista</option>
+                <option value="senior">Sênior / Coordenação / Gestão</option>
+              </select>
             </div>
           </div>
 
@@ -944,24 +1039,96 @@ export default function Robo() {
               </div>
             )}
 
-            {/* ABA 3: PREPARADOR DE ENTREVISTA (STAR) & NEGOCIAÇÃO SALARIAL (HIREME) */}
+            {/* ABA 3: SIMULADOR INTERATIVO DE ENTREVISTA (VOZ/TEXTO STAR) & BANCO STAR & SALÁRIO */}
             {abaEstudio === 'entrevista' && (
               <div className="animate-fade-in">
                 <h4 style={{ color: '#c084fc', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Mic size={18} /> Perguntas Mais Prováveis na Entrevista & Como Responder (Método STAR)
+                  <Mic size={18} /> Simulador Interativo de Entrevista por Voz ou Texto (Método STAR)
                 </h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', marginBottom: '1.5rem' }}>
-                  {(resultadoIA.perguntas_entrevista || []).map((item, i) => (
-                    <div key={i} style={{ background: 'rgba(7, 11, 20, 0.7)', border: '1px solid var(--border-color)', padding: '1.15rem', borderRadius: '10px' }}>
-                      <div style={{ fontWeight: 700, color: '#fff', marginBottom: '0.45rem', fontSize: '0.96rem' }}>
-                        ❓ Pergunta {i + 1}: &ldquo;{item.pergunta}&rdquo;
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
+                  {(resultadoIA.perguntas_entrevista || []).map((item, i) => {
+                    const avaliacao = avaliacoesEntrevista[i];
+                    return (
+                      <div key={i} style={{ background: 'rgba(7, 11, 20, 0.7)', border: '1px solid var(--border-color)', padding: '1.2rem', borderRadius: '10px' }}>
+                        <div style={{ fontWeight: 700, color: '#fff', marginBottom: '0.45rem', fontSize: '0.96rem' }}>
+                          ❓ Pergunta {i + 1}: &ldquo;{item.pergunta}&rdquo;
+                        </div>
+                        <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: '0.85rem' }}>
+                          <strong style={{ color: '#34d399' }}>💡 Roteiro de Resposta STAR:</strong> {item.resposta_star}
+                        </div>
+
+                        {/* Área de Prática com Microfone */}
+                        <div style={{ background: 'rgba(17, 26, 46, 0.65)', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(139, 92, 246, 0.25)' }}>
+                          <textarea
+                            rows="2"
+                            value={respostasEntrevista[i] || ''}
+                            onChange={(e) => setRespostasEntrevista((prev) => ({ ...prev, [i]: e.target.value }))}
+                            placeholder="Clique em 'Responder Falando' ou digite aqui como você responderia usando Situação, Tarefa, Ação e Resultado..."
+                            style={{ fontSize: '0.85rem', marginBottom: '0.6rem' }}
+                          />
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => iniciarReconhecimentoVoz(i)}
+                              style={{ padding: '7px 14px', fontSize: '0.82rem', borderColor: gravandoIdx === i ? '#f43f5e' : undefined, color: gravandoIdx === i ? '#fb7185' : undefined }}
+                            >
+                              <Mic size={15} /> {gravandoIdx === i ? 'Ouvindo você falar...' : 'Responder Falando (Microfone)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => avaliarResposta(i, item.pergunta)}
+                              disabled={avaliandoIdx === i}
+                              className="btn-emerald"
+                              style={{ padding: '7px 14px', fontSize: '0.82rem' }}
+                            >
+                              <Sparkles size={15} /> {avaliandoIdx === i ? 'Avaliando STAR...' : 'Avaliar Minha Resposta com IA'}
+                            </button>
+                          </div>
+
+                          {avaliacao && (
+                            <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.84rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '6px' }}>
+                                <strong style={{ color: '#34d399' }}>Nota STAR: {avaliacao.nota_star}/100</strong>
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  onClick={() => salvarHistoriaNoBanco(item.pergunta, avaliacao.versao_aprimorada)}
+                                  style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                                >
+                                  Salvar no Meu Banco STAR
+                                </button>
+                              </div>
+                              <p style={{ color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                                <strong>O que melhorar:</strong> {avaliacao.o_que_melhorar}
+                              </p>
+                              <p style={{ color: 'var(--text-primary)' }}>
+                                <strong>Versão aprimorada (45s):</strong> {avaliacao.versao_aprimorada}
+                              </p>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                        <strong style={{ color: '#34d399' }}>💡 Roteiro de Resposta STAR:</strong> {item.resposta_star}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+
+                {/* Banco Pessoal de Histórias STAR (open-career-skills) */}
+                {historiasStar.length > 0 && (
+                  <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '1.1rem', marginBottom: '1.5rem' }}>
+                    <h4 style={{ color: '#60a5fa', marginBottom: '0.6rem', fontSize: '0.95rem' }}>
+                      📚 Seu Banco Pessoal de Histórias STAR ({historiasStar.length} salvas)
+                    </h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {historiasStar.slice(0, 4).map((h, hIdx) => (
+                        <div key={hIdx} style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '0.6rem', background: 'rgba(7,11,20,0.6)', borderRadius: '6px' }}>
+                          <strong style={{ color: 'var(--text-primary)' }}>{h.pergunta}</strong> ({h.data})<br />
+                          {h.historia}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>

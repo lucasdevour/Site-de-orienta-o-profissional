@@ -4,7 +4,7 @@ import Stepper from '../components/Stepper';
 
 export default function Curriculos() {
   return (
-    <div className="animate-fade-in" style={{ maxWidth: '1080px', margin: '0 auto', paddingBottom: '2.5rem' }}>
+    <div className="animate-fade-in" style={{ maxWidth: '1320px', margin: '0 auto', paddingBottom: '2.5rem' }}>
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',

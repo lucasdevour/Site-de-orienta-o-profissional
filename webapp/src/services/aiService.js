@@ -37,3 +37,24 @@ export async function gerarCurriculoSobMedidaIA(formData, vagaObj) {
 
   return await response.json();
 }
+
+/**
+ * Simulador Interativo de Entrevista STAR (IntervueAI + HireMe).
+ */
+export async function avaliarEntrevistaSTAR(pergunta, resposta, tituloVaga) {
+  const response = await authFetch('/ia/avaliar-entrevista', {
+    method: 'POST',
+    body: JSON.stringify({
+      pergunta,
+      resposta,
+      titulo_vaga: tituloVaga,
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.detail || 'Erro ao avaliar resposta da entrevista.');
+  }
+
+  return await response.json();
+}

@@ -277,6 +277,8 @@ async def api_buscar_vagas(
     estado = data.get("estado", "SC")
     cidade = data.get("cidade", "Itajaí")
     termos_raw = data.get("termos", "")
+    modalidade = (data.get("modalidade") or "todos").strip().lower()
+    nivel_filtro = (data.get("nivel_filtro") or "todos").strip().lower()
     curriculo_json = data.get("curriculo")
 
     if not curriculo_json:
@@ -306,6 +308,28 @@ async def api_buscar_vagas(
 
     vagas_enriquecidas = []
     for vaga in vagas:
+        texto_completo_vaga = f"{vaga.get('titulo', '')} {vaga.get('descricao', '')} {vaga.get('cidade', '')} {vaga.get('nivel', '')}".lower()
+
+        # Pré-filtro duro (Funnel Screening - sliday/resume-job-matcher)
+        if modalidade != "todos":
+            if modalidade == "remoto" and not any(k in texto_completo_vaga for k in ("remoto", "home office", "teletrabalho", "anywhere")):
+                continue
+            if modalidade == "hibrido" and not any(k in texto_completo_vaga for k in ("hibrido", "híbrido")):
+                continue
+            if modalidade == "presencial" and any(k in texto_completo_vaga for k in ("100% remoto", "totalmente remoto")):
+                continue
+
+        if nivel_filtro != "todos":
+            mapa_nivel = {
+                "estagio": ("estagio", "estágio", "aprendiz"),
+                "junior": ("junior", "júnior", "jr", "assistente", "auxiliar"),
+                "pleno": ("pleno", "analista", "especialista"),
+                "senior": ("senior", "sênior", "sr", "coordenador", "gerente", "lider", "líder")
+            }
+            chaves = mapa_nivel.get(nivel_filtro, ())
+            if chaves and not any(k in texto_completo_vaga for k in chaves):
+                continue
+
         match_info = analisar_compatibilidade(vaga, curriculo_json=curriculo_json, termos_usuario=termos_raw)
         xray_info = auditar_vaga_recruitxray(vaga)
         vagas_enriquecidas.append({
@@ -552,6 +576,69 @@ async def auditar_vaga(request: Request):
         "plataforma": data.get("plataforma", "")
     }
     return auditar_vaga_recruitxray(vaga)
+
+
+# Simulador Interativo de Entrevista por Voz / Texto STAR (IntervueAI + HireMe)
+@app.post("/api/ia/avaliar-entrevista")
+async def ia_avaliar_entrevista(request: Request, current_email: str = Depends(get_current_user)):
+    if not verificar_rate_limit(current_email, "ia_entrevista", max_req=20, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas avaliações seguidas. Aguarde alguns minutos.")
+
+    data = await request.json()
+    pergunta = sanitizar_texto_ia(data.get("pergunta", ""), 500)
+    resposta = sanitizar_texto_ia(data.get("resposta", ""), 2500)
+    titulo_vaga = sanitizar_texto_ia(data.get("titulo_vaga", "Vaga"), 150)
+
+    if not resposta or len(resposta.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Fale ou digite uma resposta um pouco mais completa para avaliar.")
+
+    prompt = f"""Você é um entrevistador sênior de RH e gestor técnico no Brasil avaliando um candidato para "{titulo_vaga}".
+Avalie a resposta abaixo segundo o método STAR (Situação, Tarefa, Ação, Resultado).
+
+PERGUNTA: {pergunta}
+RESPOSTA DO CANDIDATO: {resposta}
+
+Retorne APENAS um JSON válido (sem markdown ```json):
+{{
+  "nota_star": 78,
+  "pontos_fortes": ["ponto 1", "ponto 2"],
+  "o_que_melhorar": "Dica objetiva do que faltou (ex: faltou quantificar o Resultado final)",
+  "versao_aprimorada": "Como o candidato pode falar essa mesma história de forma mais convincente em 45 segundos"
+}}"""
+
+    conteudo = chamar_llm_seguro(
+        "Responda apenas com JSON válido em português do Brasil.",
+        prompt,
+        temperature=0.3
+    )
+    if conteudo:
+        try:
+            limpo = conteudo.replace("```json", "").replace("```", "").strip()
+            return json.loads(limpo)
+        except Exception:
+            pass
+
+    # Fallback heurístico inteligente caso não haja chave LLM no ambiente
+    palavras = len(resposta.split())
+    tem_numero = any(ch.isdigit() for ch in resposta)
+    nota = min(92, 48 + min(25, palavras // 3) + (15 if tem_numero else 0))
+    return {
+        "nota_star": nota,
+        "pontos_fortes": [
+            "Boa clareza ao apresentar o contexto da situação." if palavras >= 15 else "Resposta objetiva.",
+            "Incluiu métricas ou dados concretos no resultado." if tem_numero else "Demonstrou foco na ação prática."
+        ],
+        "o_que_melhorar": (
+            "Excelente uso de números! Reforce apenas qual foi o impacto direto para a empresa."
+            if tem_numero
+            else "Tente incluir um resultado mensurável ao final (ex: reduzi em 20% o tempo, atendi 30 clientes/dia)."
+        ),
+        "versao_aprimorada": (
+            f"\"Na minha experiência anterior, enfrentei o desafio relacionado à pergunta ({pergunta[:60]}...). "
+            f"Minha responsabilidade era garantir a entrega no prazo. Para isso, {resposta[:180].strip()}... "
+            f"Como resultado, conseguimos melhorar o fluxo da equipe e evitar retrabalho.\""
+        )
+    }
 
 
 # Kanban de Candidaturas (Inspirado em jobsync / OfferCome)
