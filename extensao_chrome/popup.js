@@ -1,4 +1,4 @@
-const API_URL = 'https://site-de-orienta-o-profissional-1.onrender.com/api';
+const API_URL = 'https://site-de-orienta-o-profissional-2.onrender.com/api';
 
 const loginBox = document.getElementById('login-box');
 const actionBox = document.getElementById('action-box');

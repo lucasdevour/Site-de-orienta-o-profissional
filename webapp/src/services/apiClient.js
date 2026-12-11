@@ -1,4 +1,4 @@
-export const BACKEND_URL = 'https://site-de-orienta-o-profissional-1.onrender.com/api';
+export const BACKEND_URL = 'https://site-de-orienta-o-profissional-2.onrender.com/api';
 
 export function getAuthToken() {
   return localStorage.getItem('authToken') || '';

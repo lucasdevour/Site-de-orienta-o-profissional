@@ -5,7 +5,7 @@
   "description": "Preenche formulários de candidatura (Gupy, Sólides, LinkedIn, Vagas.com) usando seu currículo salvo no Carreira IA, mantendo revisão humana antes do envio.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
-    "https://site-de-orienta-o-profissional-1.onrender.com/*"
+    "https://site-de-orienta-o-profissional-2.onrender.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
