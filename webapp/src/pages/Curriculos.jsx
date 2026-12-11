@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Briefcase, Chrome, Download, Globe, ExternalLink, Copy, CheckCircle2, Loader2 } from 'lucide-react';
+import { Sparkles, Briefcase, Puzzle, Download, Globe, ExternalLink, Copy, CheckCircle2, Loader2 } from 'lucide-react';
 import Stepper from '../components/Stepper';
 import { BACKEND_URL, authFetch, getUserEmail } from '../services/apiClient';
 import { publicarPortfolioAPI } from '../services/aiService';
@@ -116,7 +116,7 @@ export default function Curriculos() {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(59,130,246,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa', flexShrink: 0 }}>
-            <Chrome size={22} />
+            <Puzzle size={22} />
           </div>
           <div>
             <strong style={{ fontSize: '0.95rem', color: 'var(--text-primary)' }}>

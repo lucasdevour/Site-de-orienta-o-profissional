@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles, Target, FileText, ShieldCheck, ArrowRight, Mic,
-  Globe, BookOpen, Kanban, Chrome, CheckCircle2, Loader2, HelpCircle
+  Globe, BookOpen, Kanban, Puzzle, CheckCircle2, Loader2, HelpCircle
 } from 'lucide-react';
 import { BACKEND_URL } from '../services/apiClient';
 
@@ -351,7 +351,7 @@ export default function LandingPage() {
             <article className="card-interactive">
               <div style={{ display: 'flex', gap: '8px', marginBottom: '0.85rem' }} aria-hidden="true">
                 <Globe size={24} color="#34d399" />
-                <Chrome size={24} color="#60a5fa" />
+                <Puzzle size={24} color="#60a5fa" />
               </div>
               <h3 style={{ fontSize: '1.12rem', marginBottom: '0.45rem', color: '#fff' }}>Portfólio Web + Extensão Chrome</h3>
               <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
