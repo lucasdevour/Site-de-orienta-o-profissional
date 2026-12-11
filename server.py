@@ -441,9 +441,10 @@ async def ia_gerar_sob_medida(request: Request, current_email: str = Depends(get
     desc_vaga = sanitizar_texto_ia(vaga_obj.get("descricao") or titulo_vaga, 4500)
 
     prompt = f"""Você é o motor integrado Injobman + HireMe + Job Matcher adaptado para o Brasil (Gupy, Sólides, Vagas.com, CLT/PJ).
-REGRAS ANTI-ALUCINAÇÃO:
+REGRAS ANTI-ALUCINAÇÃO & FÓRMULA GOOGLE XYZ:
 - NUNCA invente empresas, diplomas ou cargos falsos.
 - Reescreva apenas o objetivo, resumo, habilidades e funções reais do candidato com foco nos requisitos da vaga.
+- Nas funções (funcoes1, funcoes2), aplique a fórmula Google XYZ ("Realizei [X], medido por [Y], fazendo [Z]") sempre que houver base real, sem inventar números falsos.
 - Evite clichês vazios de IA (ex: "apaixonado por desafios", "sinergia").
 
 CURRÍCULO ATUAL DO CANDIDATO:
@@ -844,6 +845,139 @@ def download_extensao_chrome():
         media_type="application/zip",
         headers={"Content-Disposition": "attachment; filename=carreira-ia-extensao-chrome.zip"}
     )
+
+
+# Portfólio Web Público em 1 Clique (Inspirado em devb.io / foliox / career-pilot — com filtro LGPD)
+@app.post("/api/portfolio/publicar")
+async def publicar_portfolio(request: Request, current_email: str = Depends(get_current_user)):
+    import hashlib
+    import re
+    import unicodedata
+
+    data = await request.json()
+    cv = data.get("curriculo") or database.get_curriculo_by_email(current_email) or {}
+    if not cv.get("nome") and not cv.get("objetivo"):
+        raise HTTPException(status_code=400, detail="Preencha pelo menos seu Nome ou Objetivo antes de publicar o portfólio.")
+
+    campos_publicos = (
+        "nome", "cidade", "estado", "linkedin", "objetivo", "resumo", "habilidades",
+        "formacao", "idiomas", "cursos",
+        "empresa1", "cargo1", "periodo1", "funcoes1",
+        "empresa2", "cargo2", "periodo2", "funcoes2",
+        "empresa3", "cargo3", "periodo3", "funcoes3"
+    )
+    dados_publicos = {k: cv.get(k, "") for k in campos_publicos if cv.get(k)}
+
+    nome_norm = unicodedata.normalize("NFKD", cv.get("nome") or "perfil")
+    nome_norm = "".join(c for c in nome_norm if not unicodedata.combining(c)).lower()
+    slug_base = re.sub(r"[^a-z0-9]+", "-", nome_norm).strip("-")[:28] or "candidato"
+    sufixo = hashlib.sha256(current_email.encode("utf-8")).hexdigest()[:6]
+    slug_sugerido = f"{slug_base}-{sufixo}"
+
+    slug_final = database.salvar_portfolio_publico(current_email, slug_sugerido, dados_publicos)
+    return {"slug": slug_final, "url_relativa": f"/p/{slug_final}"}
+
+
+@app.get("/api/portfolio/{slug}")
+def obter_portfolio_publico(slug: str):
+    item = database.get_portfolio_publico(slug.strip().lower())
+    if not item:
+        raise HTTPException(status_code=404, detail="Portfólio não encontrado.")
+    return item
+
+
+# Gerador de Presença LinkedIn (linkedin-content-creator) & Proposta Freelancer/PJ (upwork-skills)
+@app.post("/api/ia/presenca-e-freela")
+async def ia_presenca_e_freela(request: Request, current_email: str = Depends(get_current_user)):
+    if not verificar_rate_limit(current_email, "ia_presenca_freela", max_req=20, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas requisições seguidas. Aguarde alguns minutos.")
+
+    data = await request.json()
+    modo = (data.get("modo") or "linkedin").strip().lower()
+    cv = data.get("curriculo") or database.get_curriculo_by_email(current_email) or {}
+    contexto = sanitizar_texto_ia(data.get("contexto", ""), 2500)
+
+    objetivo = sanitizar_texto_ia(cv.get("objetivo") or "Profissional", 200, mascarar_pii=True)
+    resumo = sanitizar_texto_ia(cv.get("resumo") or "", 600, mascarar_pii=True)
+    habilidades = sanitizar_texto_ia(cv.get("habilidades") or "", 400, mascarar_pii=True)
+
+    if modo == "proposta_pj":
+        prompt = f"""Você é um consultor especialista em contratos PJ, Workana, 99Freelas e Upwork no Brasil (metodologia Top Rated Plus).
+Analise o perfil do profissional e o escopo do cliente abaixo.
+
+PERFIL: {objetivo} | Habilidades: {habilidades} | Resumo: {resumo}
+ESCOPO DO CLIENTE / PROJETO: {contexto or 'Projeto de consultoria / serviço na área de ' + objetivo}
+
+Retorne APENAS um JSON válido (sem markdown ```json):
+{{
+  "analise_red_flags": ["Ponto de atenção ou risco do cliente/escopo 1", "Ponto 2"],
+  "proposta_comercial": "Texto persuasivo da proposta com: 1) Gancho sobre a dor do cliente, 2) Plano em 3 etapas, 3) Prova de experiência e 4) Pergunta de fechamento para reunião",
+  "checklist_fechamento": ["Alinhar prazo e entregáveis", "Definir sinal/parcela antes de iniciar", "Formalizar escopo por escrito"]
+}}"""
+        conteudo = chamar_llm_seguro("Responda apenas com JSON válido em português do Brasil.", prompt, temperature=0.35)
+        if conteudo:
+            try:
+                return json.loads(conteudo.replace("```json", "").replace("```", "").strip())
+            except Exception:
+                pass
+        return {
+            "analise_red_flags": [
+                "Confirme se o cliente já definiu prazo realista e orçamento antes de iniciar.",
+                "Evite escopo aberto sem limite de revisões ou entregáveis claros."
+            ],
+            "proposta_comercial": (
+                f"Olá! Analisei sua demanda e tenho experiência direta em {objetivo} ({habilidades or 'rotinas da área'}).\n\n"
+                f"Para resolver esse projeto com agilidade, proponho trabalharmos em 3 etapas:\n"
+                f"1. Diagnóstico rápido e alinhamento dos requisitos;\n"
+                f"2. Execução estruturada com entregas parciais para sua validação;\n"
+                f"3. Entrega final documentada e suporte de transição.\n\n"
+                f"Podemos fazer uma conversa rápida de 15 minutos hoje para alinhar os detalhes e o cronograma?"
+            ),
+            "checklist_fechamento": [
+                "Validar escopo exato e critério de aceite.",
+                "Combinar forma de pagamento (PIX/NF/contrato PJ).",
+                "Definir canal único de comunicação e prazos."
+            ]
+        }
+
+    # Modo LinkedIn (Headline + Sobre + Post de Autoridade)
+    prompt = f"""Você é um estrategista de marca pessoal no LinkedIn Brasil.
+Com base no perfil abaixo e no tema opcional, gere otimizações de perfil e 1 post de autoridade orgânico.
+
+PERFIL: {objetivo} | Habilidades: {habilidades} | Resumo: {resumo}
+TEMA OPCIONAL: {contexto or objetivo}
+
+Retorne APENAS um JSON válido (sem markdown ```json):
+{{
+  "headlines": ["Opção 1 de Título LinkedIn", "Opção 2 focada em resultados", "Opção 3 com palavras-chave ATS"],
+  "sobre_otimizado": "Texto pronto para a seção Sobre do LinkedIn (primeira pessoa, humano e com palavras-chave)",
+  "post_autoridade": "Texto pronto para publicar no LinkedIn mostrando domínio prático e gerando engajamento de recrutadores"
+}}"""
+    conteudo = chamar_llm_seguro("Responda apenas com JSON válido em português do Brasil.", prompt, temperature=0.4)
+    if conteudo:
+        try:
+            return json.loads(conteudo.replace("```json", "").replace("```", "").strip())
+        except Exception:
+            pass
+    return {
+        "headlines": [
+            f"{objetivo} | {habilidades.split(',')[0].strip() if habilidades else 'Resultados & Processos'}",
+            f"Especialista em {objetivo} • Foco em Eficiência e Indicadores",
+            f"{objetivo} | Experiência Prática em {habilidades[:60] if habilidades else 'Gestão e Execução'}"
+        ],
+        "sobre_otimizado": (
+            f"Atuo como {objetivo}, com foco em transformar demandas operacionais em resultados mensuráveis.\n\n"
+            f"Principais competências: {habilidades or objetivo}.\n\n"
+            f"{resumo or 'Busco novos desafios onde possa contribuir com organização, agilidade e entrega consistente.'}"
+        ),
+        "post_autoridade": (
+            f"Nos últimos projetos atuando com {contexto or objetivo}, percebi 3 pontos que fazem toda diferença no resultado final:\n\n"
+            f"1️⃣ Clareza de processo antes da execução.\n"
+            f"2️⃣ Acompanhamento diário de indicadores simples.\n"
+            f"3️⃣ Comunicação direta entre quem executa e quem decide.\n\n"
+            f"Na sua área, qual desses 3 costuma ser o maior gargalo? 👇"
+        )
+    }
 
 
 if __name__ == "__main__":

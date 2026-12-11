@@ -78,3 +78,33 @@ export async function estudarGapIA(gap, tituloVaga) {
 
   return await response.json();
 }
+
+/**
+ * Publica Portfólio Web Público LGPD-safe (/p/:slug).
+ */
+export async function publicarPortfolioAPI(curriculo) {
+  const response = await authFetch('/portfolio/publicar', {
+    method: 'POST',
+    body: JSON.stringify({ curriculo }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.detail || 'Erro ao publicar portfólio.');
+  }
+  return await response.json();
+}
+
+/**
+ * Gerador de LinkedIn (Headline + Sobre + Post) & Proposta PJ/Freela (linkedin-content-creator + upwork-skills).
+ */
+export async function gerarPresencaOuPropostaIA(modo, curriculo, contexto = '') {
+  const response = await authFetch('/ia/presenca-e-freela', {
+    method: 'POST',
+    body: JSON.stringify({ modo, curriculo, contexto }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.detail || 'Erro ao gerar conteúdo.');
+  }
+  return await response.json();
+}

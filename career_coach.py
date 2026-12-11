@@ -69,15 +69,15 @@ def gerar_kit_candidatura(
     if resumo_atual:
         resumo_adaptado += f" ({resumo_atual.strip()[:180]})"
 
-    # 2. Injobman — Bullets de Experiência de Alto Impacto (Fórmula Ação + Contexto + Resultado)
+    # 2. Injobman + Google XYZ (dabydat/resume-builder-skill): "Realizei [X], medido por [Y], fazendo [Z]"
     kw_destaque_1 = matched_kw[0] if len(matched_kw) > 0 else titulo
     kw_destaque_2 = missing_kw[0] if len(missing_kw) > 0 else "processos da área"
     kw_destaque_3 = (matched_kw[1] if len(matched_kw) > 1 else (missing_kw[1] if len(missing_kw) > 1 else "qualidade e prazos"))
 
     bullets_otimizados = [
-        f"• Conduziu rotinas e projetos de {kw_destaque_1}, padronizando fluxos de trabalho e aumentando a eficiência operacional da equipe.",
-        f"• Implementou melhorias diretas em {kw_destaque_2}, reduzindo retrabalho e garantindo conformidade com os indicadores da empresa.",
-        f"• Atuou de ponta a ponta no controle de {kw_destaque_3}, mantendo alto índice de qualidade no atendimento às demandas internas e externas."
+        f"• Otimizei entregas de {kw_destaque_1} (X), contribuindo diretamente para indicadores de {kpis_area} (Y), por meio da padronização e acompanhamento contínuo das rotinas (Z).",
+        f"• Estruturei fluxos operacionais ligados a {kw_destaque_2} (X), reduzindo retrabalho e falhas de comunicação (Y), ao implementar checklists e controles diários (Z).",
+        f"• Conduzi atividades de ponta a ponta envolvendo {kw_destaque_3} (X), mantendo alto nível de SLA e satisfação dos envolvidos (Y), através de organização e priorização de demandas (Z)."
     ]
 
     # 3. Injobman — Carta de Apresentação Personalizada

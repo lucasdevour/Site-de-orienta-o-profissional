@@ -4,6 +4,7 @@ import Dashboard from './pages/Dashboard';
 import Curriculos from './pages/Curriculos';
 import Robo from './pages/Robo';
 import Candidaturas from './pages/Candidaturas';
+import PortfolioPublico from './pages/PortfolioPublico';
 import Login from './pages/Login';
 import Layout from './components/Layout';
 import { getAuthToken, getUserEmail } from './services/apiClient';
@@ -20,6 +21,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/p/:slug" element={<PortfolioPublico />} />
         <Route path="/app" element={<PrivateRoute><Layout /></PrivateRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="curriculos" element={<Curriculos />} />

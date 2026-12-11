@@ -652,13 +652,45 @@ export default function Robo() {
       {/* Lista de Vagas com Termômetro de Match e Diagnóstico de Gaps */}
       {modoBusca !== 'colar' && vagas.length > 0 && (
         <div style={{ marginBottom: '2.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ fontSize: '1.25rem' }}>
-              📋 Oportunidades Encontradas ({vagas.length})
-            </h3>
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Ordenadas da maior para a menor compatibilidade com seu currículo
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <div>
+              <h3 style={{ fontSize: '1.25rem' }}>
+                📋 Oportunidades Encontradas ({vagas.length})
+              </h3>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                Ordenadas da maior para a menor compatibilidade com seu currículo
+              </span>
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+                const header = 'Titulo;Empresa;Cidade;Plataforma;Match_ATS_%;Nota_RH_%;Risco;Link\n';
+                const rows = vagas.map((v) => [
+                  esc(v.titulo),
+                  esc(v.empresa),
+                  esc(v.cidade),
+                  esc(v.plataforma),
+                  v.match?.match_score || 0,
+                  v.match?.hr_score || 0,
+                  esc(v.recruitxray?.risk_category || 'LOW'),
+                  esc(v.link)
+                ].join(';')).join('\n');
+                const blob = new Blob(['\ufeff' + header + rows], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'vagas_match_carreira_ia.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+              }}
+              style={{ padding: '7px 14px', fontSize: '0.82rem' }}
+            >
+              <FileDown size={15} /> Exportar Vagas (.CSV)
+            </button>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

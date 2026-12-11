@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Save, Target, FileText, Sparkles, CheckCircle2, AlertCircle, ArrowRight, Bell, ExternalLink } from 'lucide-react';
+import { User, Save, Target, FileText, Sparkles, CheckCircle2, AlertCircle, ArrowRight, Bell, ExternalLink, Loader2 } from 'lucide-react';
 import { authFetch, getUserEmail } from '../services/apiClient';
+import { gerarPresencaOuPropostaIA } from '../services/aiService';
 
 const INICIAL_DATA = {
   nome: '', idade: '', nacionalidade: 'Brasileiro(a)', estado_civil: 'Solteiro(a)',
@@ -80,6 +81,10 @@ export default function Dashboard() {
     disponibilidade: 'Imediata'
   });
   const [briefingGerado, setBriefingGerado] = useState('');
+  const [modoPresenca, setModoPresenca] = useState('linkedin'); // 'linkedin' | 'proposta_pj'
+  const [contextoPresenca, setContextoPresenca] = useState('');
+  const [resultadoPresenca, setResultadoPresenca] = useState(null);
+  const [gerandoPresenca, setGerandoPresenca] = useState(false);
 
   useEffect(() => {
     const carregarDados = async () => {
@@ -387,6 +392,114 @@ export default function Dashboard() {
           }}>
             {briefingGerado}
           </pre>
+        )}
+      </div>
+
+      {/* Estúdio LinkedIn & Propostas PJ/Freela (linkedin-content-creator + upwork-skills) */}
+      <div className="glass-panel animate-slide-up" style={{ padding: '1.5rem', marginBottom: '2rem', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <div>
+            <span className="badge badge-blue" style={{ marginBottom: '0.35rem' }}>MARCA PESSOAL & FREELA / PJ</span>
+            <h3 style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>
+              🚀 Estúdio LinkedIn & Propostas Comerciais (PJ / Freelancer)
+            </h3>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className={modoPresenca === 'linkedin' ? '' : 'secondary'}
+              onClick={() => { setModoPresenca('linkedin'); setResultadoPresenca(null); }}
+              style={{ padding: '7px 14px', fontSize: '0.82rem' }}
+            >
+              LinkedIn (Headline + Post)
+            </button>
+            <button
+              type="button"
+              className={modoPresenca === 'proposta_pj' ? '' : 'secondary'}
+              onClick={() => { setModoPresenca('proposta_pj'); setResultadoPresenca(null); }}
+              style={{ padding: '7px 14px', fontSize: '0.82rem' }}
+            >
+              Proposta PJ / Freela
+            </button>
+          </div>
+        </div>
+
+        <div className="input-group" style={{ marginBottom: '0.85rem' }}>
+          <label>
+            {modoPresenca === 'linkedin'
+              ? 'Tema do Post ou Foco do Perfil (Opcional)'
+              : 'Descreva o Projeto ou Demanda do Cliente PJ/Freela'}
+          </label>
+          <textarea
+            rows="2"
+            value={contextoPresenca}
+            onChange={(e) => setContextoPresenca(e.target.value)}
+            placeholder={
+              modoPresenca === 'linkedin'
+                ? 'Ex: Como organizei o fluxo de atendimento e reduzi retrabalho na minha área...'
+                : 'Ex: Cliente precisa de consultoria para estruturar planilhas financeiras e DRE mensal...'
+            }
+          />
+        </div>
+
+        <button
+          type="button"
+          className="btn-emerald"
+          disabled={gerandoPresenca}
+          onClick={async () => {
+            setGerandoPresenca(true);
+            try {
+              const res = await gerarPresencaOuPropostaIA(modoPresenca, formData, contextoPresenca);
+              setResultadoPresenca(res);
+            } catch (err) {
+              alert(err.message);
+            } finally {
+              setGerandoPresenca(false);
+            }
+          }}
+        >
+          {gerandoPresenca ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+          {gerandoPresenca
+            ? 'Gerando com IA...'
+            : modoPresenca === 'linkedin'
+            ? 'Gerar Headlines, Sobre & Post LinkedIn'
+            : 'Gerar Proposta Comercial & Análise de Riscos'}
+        </button>
+
+        {resultadoPresenca && (
+          <div style={{ marginTop: '1rem', display: 'grid', gap: '0.85rem', fontSize: '0.85rem' }}>
+            {modoPresenca === 'linkedin' ? (
+              <>
+                <div style={{ background: 'rgba(7,11,20,0.65)', padding: '0.9rem', borderRadius: '8px' }}>
+                  <strong style={{ color: '#60a5fa' }}>3 Opções de Título (Headline) para o LinkedIn:</strong>
+                  <ul style={{ margin: '6px 0 0 18px', color: 'var(--text-primary)' }}>
+                    {(resultadoPresenca.headlines || []).map((h, i) => <li key={i}>{h}</li>)}
+                  </ul>
+                </div>
+                <div style={{ background: 'rgba(7,11,20,0.65)', padding: '0.9rem', borderRadius: '8px' }}>
+                  <strong style={{ color: '#34d399' }}>Seção &ldquo;Sobre&rdquo; Otimizada:</strong>
+                  <p style={{ color: 'var(--text-secondary)', marginTop: '4px', whiteSpace: 'pre-wrap' }}>{resultadoPresenca.sobre_otimizado}</p>
+                </div>
+                <div style={{ background: 'rgba(7,11,20,0.65)', padding: '0.9rem', borderRadius: '8px' }}>
+                  <strong style={{ color: '#c084fc' }}>Post de Autoridade Pronto:</strong>
+                  <p style={{ color: 'var(--text-secondary)', marginTop: '4px', whiteSpace: 'pre-wrap' }}>{resultadoPresenca.post_autoridade}</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '0.9rem', borderRadius: '8px' }}>
+                  <strong style={{ color: '#fbbf24' }}>⚠️ Análise de Red Flags (Escopo & Cliente):</strong>
+                  <ul style={{ margin: '6px 0 0 18px', color: 'var(--text-secondary)' }}>
+                    {(resultadoPresenca.analise_red_flags || []).map((r, i) => <li key={i}>{r}</li>)}
+                  </ul>
+                </div>
+                <div style={{ background: 'rgba(7,11,20,0.65)', padding: '0.9rem', borderRadius: '8px' }}>
+                  <strong style={{ color: '#34d399' }}>Proposta Comercial Pronta (Top Rated Playbook):</strong>
+                  <p style={{ color: 'var(--text-primary)', marginTop: '6px', whiteSpace: 'pre-wrap' }}>{resultadoPresenca.proposta_comercial}</p>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
 

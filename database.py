@@ -55,6 +55,17 @@ def init_db():
     )
     ''')
 
+    # Tabela de Portfólios Públicos (Inspirado em devb.io / foliox — dados filtrados por LGPD)
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS portfolios_publicos (
+        slug TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        dados_publicos_json TEXT NOT NULL,
+        data_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(email) REFERENCES usuarios_web(email)
+    )
+    ''')
+
     # Migrações seguras para bancos existentes
     for col, default in (("estado", "''"), ("cidade", "''"), ("termos", "''"), ("alerta_freq", "'diario'")):
         try:
@@ -200,3 +211,43 @@ def deletar_candidatura(email: str, cand_id: int) -> bool:
     conn.commit()
     conn.close()
     return deleted
+
+
+def salvar_portfolio_publico(email: str, slug: str, dados_publicos: Dict[str, Any]) -> str:
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute("SELECT slug FROM portfolios_publicos WHERE email = ?", (email,))
+    row = cursor.fetchone()
+    dados_str = json.dumps(dados_publicos, ensure_ascii=False)
+    if row:
+        slug_final = row[0]
+        cursor.execute(
+            "UPDATE portfolios_publicos SET dados_publicos_json = ?, data_atualizacao = CURRENT_TIMESTAMP WHERE email = ?",
+            (dados_str, email)
+        )
+    else:
+        slug_final = slug
+        cursor.execute(
+            "INSERT INTO portfolios_publicos (slug, email, dados_publicos_json) VALUES (?, ?, ?)",
+            (slug_final, email, dados_str)
+        )
+    conn.commit()
+    conn.close()
+    return slug_final
+
+
+def get_portfolio_publico(slug: str) -> Optional[Dict[str, Any]]:
+    if not slug:
+        return None
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute("SELECT slug, dados_publicos_json, data_atualizacao FROM portfolios_publicos WHERE slug = ?", (slug,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return None
+    try:
+        return {"slug": row["slug"], "dados": json.loads(row["dados_publicos_json"]), "atualizado_em": row["data_atualizacao"]}
+    except Exception:
+        return None
