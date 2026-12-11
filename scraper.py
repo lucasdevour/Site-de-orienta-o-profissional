@@ -98,6 +98,89 @@ async def buscar_vagas_por_parametros(estado: str, cidade: str, termos_busca: li
             except Exception as e:
                 print(f"Erro ao buscar no Vagas.com.br ({url_vagas}): {e}")
 
+        # Busca complementar na API pública Vagas-Dev Brasil (henriquesebastiao/vagas-dev)
+        try:
+            url_vagasdev = "https://vagas-api.henriquesebastiao.com/jobs?limit=30"
+            resp_vd = await loop.run_in_executor(
+                None,
+                lambda u=url_vagasdev: requests.get(u, headers={"User-Agent": "CarreiraIA/1.0"}, timeout=5)
+            )
+            if resp_vd.status_code == 200:
+                jobs_vd = resp_vd.json()
+                if isinstance(jobs_vd, list):
+                    termo_norm = normalizar_texto(termo_limpo)
+                    tokens_termo = [t for t in termo_norm.split() if len(t) >= 2]
+                    adicionados_vd = 0
+                    for j in jobs_vd:
+                        if adicionados_vd >= 3:
+                            break
+                        link_vd = j.get("url") or ""
+                        if not link_vd or link_vd in links_vistos:
+                            continue
+                        texto_vd = normalizar_texto(f"{j.get('title') or ''} {j.get('keyword') or ''} {j.get('description') or ''}")
+                        if tokens_termo and not any(tok in texto_vd for tok in tokens_termo):
+                            continue
+                        links_vistos.add(link_vd)
+                        fonte = (j.get("source") or "Vagas-Dev").capitalize()
+                        mod = j.get("workplace_type") or ""
+                        loc = j.get("location") or "Brasil"
+                        cidade_vd = f"{loc} ({mod})".strip() if mod else loc
+                        vagas_encontradas.append({
+                            "plataforma": f"Vagas-Dev / {fonte}",
+                            "titulo": j.get("title") or termo_limpo,
+                            "empresa": j.get("company") or "Empresa no Brasil",
+                            "descricao": limpar_html(j.get("description") or f"Vaga de {j.get('title') or termo_limpo} ({cidade_vd})."),
+                            "nivel": j.get("level") or "Profissional",
+                            "link": link_vd,
+                            "cidade": cidade_vd,
+                            "termo": termo_limpo
+                        })
+                        adicionados_vd += 1
+                        encontrou_no_termo += 1
+        except Exception as e:
+            print(f"Erro ao consultar Vagas-Dev API: {e}")
+
+        # Busca complementar em repositórios brasileiros do GitHub (backend-br/vagas)
+        try:
+            url_gh = "https://api.github.com/repos/backend-br/vagas/issues?state=open&labels=verificada&per_page=15"
+            resp_gh = await loop.run_in_executor(
+                None,
+                lambda u=url_gh: requests.get(u, headers={"User-Agent": "CarreiraIA/1.0", "Accept": "application/vnd.github+json"}, timeout=5)
+            )
+            if resp_gh.status_code == 200:
+                issues = resp_gh.json()
+                if isinstance(issues, list):
+                    termo_norm = normalizar_texto(termo_limpo)
+                    tokens_termo = [t for t in termo_norm.split() if len(t) >= 2]
+                    adicionados_gh = 0
+                    for iss in issues:
+                        if adicionados_gh >= 3:
+                            break
+                        if iss.get("pull_request"):
+                            continue
+                        link_gh = iss.get("html_url") or ""
+                        if not link_gh or link_gh in links_vistos:
+                            continue
+                        labels_txt = " ".join(lb.get("name", "") for lb in (iss.get("labels") or []))
+                        texto_gh = normalizar_texto(f"{iss.get('title') or ''} {labels_txt} {(iss.get('body') or '')[:600]}")
+                        if tokens_termo and not any(tok in texto_gh for tok in tokens_termo):
+                            continue
+                        links_vistos.add(link_gh)
+                        vagas_encontradas.append({
+                            "plataforma": "GitHub Vagas BR (backend-br)",
+                            "titulo": iss.get("title") or termo_limpo,
+                            "empresa": "Comunidade Tech Brasil",
+                            "descricao": limpar_html(iss.get("body") or f"Vaga verificada via GitHub backend-br: {iss.get('title')}"),
+                            "nivel": labels_txt or "Tech / Brasil",
+                            "link": link_gh,
+                            "cidade": "Brasil / Remoto",
+                            "termo": termo_limpo
+                        })
+                        adicionados_gh += 1
+                        encontrou_no_termo += 1
+        except Exception as e:
+            print(f"Erro ao consultar GitHub backend-br: {e}")
+
         # Busca complementar na API pública Remotive (vagas remotas reais)
         try:
             url_remotive = f"https://remotive.com/api/remote-jobs?search={urllib.parse.quote(termo_limpo)}&limit=3"
