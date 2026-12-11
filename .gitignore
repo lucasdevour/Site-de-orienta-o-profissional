@@ -12,3 +12,6 @@ webapp/dist/
 # OS
 .DS_Store
 Thumbs.db
+.neon
+node_modules/
+.env.local

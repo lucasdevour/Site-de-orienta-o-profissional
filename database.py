@@ -1,12 +1,29 @@
 import os
 import sqlite3
 import json
+from pathlib import Path
 from typing import Dict, Any, Optional, List
 
+try:
+    from dotenv import load_dotenv
+    _BASE_DIR = Path(__file__).resolve().parent
+    # Carrega .env e .env.local (gerado pelo neon deploy) sem sobrescrever vars do sistema
+    load_dotenv(_BASE_DIR / ".env", override=False)
+    load_dotenv(_BASE_DIR / ".env.local", override=False)
+except ImportError:
+    pass
+
+
+def _normalize_pg_url(url: str) -> str:
+    clean = (url or "").strip()
+    if clean.startswith("postgres://"):
+        return clean.replace("postgres://", "postgresql://", 1)
+    return clean
+
+
 DB_NAME = "monitor_vagas.db"
-DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+DATABASE_URL = _normalize_pg_url(os.getenv("DATABASE_URL") or "")
+DATABASE_URL_UNPOOLED = _normalize_pg_url(os.getenv("DATABASE_URL_UNPOOLED") or "") or DATABASE_URL
 
 IS_POSTGRES = DATABASE_URL.startswith("postgresql://")
 
@@ -41,11 +58,12 @@ class UnifiedCursor:
 
 
 class UnifiedConnection:
-    def __init__(self):
+    def __init__(self, dsn: Optional[str] = None):
         if IS_POSTGRES:
             import psycopg2
             from psycopg2.extras import RealDictCursor
-            self._conn = psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+            target_dsn = dsn or DATABASE_URL
+            self._conn = psycopg2.connect(target_dsn, cursor_factory=RealDictCursor)
             self._is_pg = True
         else:
             self._conn = sqlite3.connect(DB_NAME, check_same_thread=False)
@@ -62,12 +80,15 @@ class UnifiedConnection:
         self._conn.close()
 
 
-def get_connection() -> UnifiedConnection:
+def get_connection(direct: bool = False) -> UnifiedConnection:
+    if direct and IS_POSTGRES:
+        return UnifiedConnection(DATABASE_URL_UNPOOLED)
     return UnifiedConnection()
 
 
 def init_db():
-    conn = get_connection()
+    # Usa conexao direta (unpooled) para DDL/migracoes conforme boas praticas Neon
+    conn = get_connection(direct=True)
     cursor = conn.cursor()
 
     if IS_POSTGRES:
