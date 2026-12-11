@@ -63,7 +63,7 @@ export default function Curriculos() {
             onClick={() => setExtOpen(true)}
             className="btn-secondary"
           >
-            <Download size={15} aria-hidden="true" /> Extensão Chrome
+            <Download size={15} aria-hidden="true" /> Auto-Preencher (PC / Celular)
           </button>
           <Link to="/app/robo" className="btn-secondary" style={{ textDecoration: 'none' }}>
             <Briefcase size={15} aria-hidden="true" /> Vagas &amp; Match

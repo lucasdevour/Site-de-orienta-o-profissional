@@ -365,7 +365,7 @@ export default function LandingPage() {
                 onClick={() => setExtOpen(true)}
                 style={{ fontSize: '0.82rem', padding: '0.45rem 0.85rem' }}
               >
-                <Puzzle size={14} aria-hidden="true" /> Instalar Extensão Chrome
+                <Puzzle size={14} aria-hidden="true" /> Extensão PC / Kit Celular
               </button>
             </article>
           </div>
