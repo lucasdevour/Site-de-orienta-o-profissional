@@ -662,9 +662,9 @@ export default function Robo() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {vagas.map((vaga, idx) => {
-              const match = vaga.match || { match_score: 70, match_tier: 'Forte', matched_keywords: [], missing_keywords: [], tailoring_action: '' };
-              const xray = vaga.recruitxray || { badge_label: '🟢 Baixo Risco', risk_score: 10, brutal_truth: '' };
-              const score = match.match_score || 70;
+              const match = vaga.match || { match_score: 0, match_tier: 'Sem currículo', matched_keywords: [], missing_keywords: [], tailoring_action: 'Cadastre seu currículo para calcular o Match.', tem_curriculo_completo: false };
+              const xray = vaga.recruitxray || { badge_label: 'Baixo Risco', risk_score: 10, brutal_truth: '' };
+              const score = typeof match.match_score === 'number' ? match.match_score : 0;
 
               return (
                 <div key={idx} className="card-interactive">

@@ -139,13 +139,24 @@ def encontrar_evidencias_curriculo(curriculo_json: Optional[Dict[str, Any]], mat
     return evidencias
 
 
+def _tem_curriculo_preenchido(curriculo_json: Optional[Dict[str, Any]]) -> bool:
+    """Verifica se o candidato cadastrou informações mínimas de currículo."""
+    if not curriculo_json or not isinstance(curriculo_json, dict):
+        return False
+    campos_relevantes = (
+        "objetivo", "resumo", "habilidades", "cargo1", "funcoes1", "empresa1",
+        "cargo2", "funcoes2", "formacao", "cursos", "adicionais", "experiencias"
+    )
+    return any(bool(str(curriculo_json.get(c) or "").strip()) for c in campos_relevantes)
+
+
 def calcular_hr_score(curriculo_json: Optional[Dict[str, Any]]) -> int:
     """
     Inspirado no jananthan30/Resume-Builder (Dupla Pontuação ATS + HR):
     Avalia clareza para recrutador humano (verbos de ação, métricas, resumo e completude).
     """
-    if not curriculo_json:
-        return 30
+    if not _tem_curriculo_preenchido(curriculo_json):
+        return 0
     pts = 20
     if (curriculo_json.get("resumo") or "").strip():
         pts += 15
@@ -183,11 +194,24 @@ def analisar_compatibilidade(
     termo_busca = vaga.get("termo", "")
 
     texto_vaga = f"{titulo} {descricao} {nivel} {termo_busca}"
-    texto_candidato = extrair_texto_curriculo(curriculo_json, termos_usuario)
-
     keywords_vaga = extrair_keywords_relevantes(texto_vaga)
     if not keywords_vaga:
         keywords_vaga = [normalizar(termo_busca)] if termo_busca else ["geral"]
+
+    if not _tem_curriculo_preenchido(curriculo_json):
+        return {
+            "match_score": 0,
+            "hr_score": 0,
+            "match_tier": "Sem currículo",
+            "emoji_tier": "⚪",
+            "matched_keywords": [],
+            "missing_keywords": keywords_vaga[:5],
+            "evidencias": [],
+            "tailoring_action": "Cadastre seu currículo na aba Meu Currículo para calcular seu Match real com esta vaga.",
+            "tem_curriculo_completo": False
+        }
+
+    texto_candidato = extrair_texto_curriculo(curriculo_json, termos_usuario)
 
     matched = []
     missing = []
