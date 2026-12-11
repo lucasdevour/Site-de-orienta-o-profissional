@@ -980,6 +980,47 @@ Retorne APENAS um JSON válido (sem markdown ```json):
     }
 
 
+# Health Check & Status Multi-LLM
+@app.get("/api/health")
+def health_check():
+    llm_ativo = any(bool(os.getenv(k)) for k in ("DEEPSEEK_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"))
+    return {"status": "ok", "llm_ativo": llm_ativo}
+
+
+# Visão Geral Unificada do Candidato (1 chamada para KPIs do Dashboard)
+@app.get("/api/dashboard-summary")
+def dashboard_summary(current_email: str = Depends(get_current_user)):
+    resumo = database.obter_resumo_dashboard(current_email)
+    return resumo
+
+
+# Histórico de Currículos Sob Medida por Vaga (career-ops / Resume-Matcher)
+@app.get("/api/curriculos-adaptados")
+def get_curriculos_adaptados(current_email: str = Depends(get_current_user)):
+    return {"itens": database.listar_curriculos_adaptados(current_email)}
+
+
+@app.post("/api/curriculos-adaptados")
+async def post_curriculo_adaptado(request: Request, current_email: str = Depends(get_current_user)):
+    data = await request.json()
+    item = database.salvar_curriculo_adaptado(
+        email=current_email,
+        titulo_vaga=data.get("titulo_vaga", "Vaga"),
+        empresa=data.get("empresa", ""),
+        match_score=int(data.get("match_score") or 0),
+        dados_cv=data.get("dados") or {},
+    )
+    return {"item": item}
+
+
+@app.delete("/api/curriculos-adaptados/{item_id}")
+def delete_curriculo_adaptado(item_id: int, current_email: str = Depends(get_current_user)):
+    ok = database.deletar_curriculo_adaptado(current_email, item_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Versão não encontrada.")
+    return {"message": "Versão removida."}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)

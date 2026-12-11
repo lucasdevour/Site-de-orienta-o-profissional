@@ -1009,7 +1009,30 @@ export default function Robo() {
                       onClick={salvarCurriculoAdaptadoComoPrincipal}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     >
-                      <Check size={16} /> {salvandoBase ? 'Salvando...' : 'Salvar como Meu Currículo Principal'}
+                      <Check size={16} /> {salvandoBase ? 'Salvando...' : 'Definir como Principal'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-emerald"
+                      onClick={async () => {
+                        try {
+                          const r = await authFetch('/curriculos-adaptados', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              titulo_vaga: vagaSelecionada?.titulo || curriculoAdaptado.objetivo || 'Vaga',
+                              empresa: vagaSelecionada?.empresa || '',
+                              match_score: resultadoIA?.match_pos_otimizacao || 85,
+                              dados: curriculoAdaptado
+                            })
+                          });
+                          if (r.ok) copiarFeedback('Versão salva no Histórico (aba Candidaturas)!');
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }}
+                    >
+                      <BookmarkPlus size={16} /> Salvar Versão p/ Esta Vaga
                     </button>
                   </div>
                 </div>

@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { LogOut, FileText, Target, LayoutDashboard, Sparkles, Kanban } from 'lucide-react';
+import { LogOut, FileText, Target, LayoutDashboard, Sparkles, Kanban, Globe } from 'lucide-react';
 import { clearAuthSession, getUserEmail } from '../services/apiClient';
 
 export default function Layout() {
@@ -63,31 +63,31 @@ export default function Layout() {
           className={`dock-item ${isActive('/app')}`}
           onClick={() => navigate('/app')}
         >
-          <LayoutDashboard size={20} />
-          <span>Painel & Perfil</span>
+          <LayoutDashboard size={20} aria-hidden="true" />
+          <span>Visão Geral</span>
         </button>
 
         <button
           className={`dock-item ${isActive('/app/curriculos')}`}
           onClick={() => navigate('/app/curriculos')}
         >
-          <FileText size={20} />
-          <span>Currículo & IA</span>
+          <FileText size={20} aria-hidden="true" />
+          <span>Meu Currículo</span>
         </button>
 
         <button
           className={`dock-item ${isActive('/app/robo')}`}
           onClick={() => navigate('/app/robo')}
         >
-          <Target size={20} />
-          <span>Vagas & Match</span>
+          <Target size={20} aria-hidden="true" />
+          <span>Vagas &amp; Estúdio IA</span>
         </button>
 
         <button
           className={`dock-item ${isActive('/app/candidaturas')}`}
           onClick={() => navigate('/app/candidaturas')}
         >
-          <Kanban size={20} />
+          <Kanban size={20} aria-hidden="true" />
           <span>Candidaturas</span>
         </button>
 
@@ -95,10 +95,19 @@ export default function Layout() {
 
         <button
           className="dock-item"
-          onClick={handleLogout}
-          style={{ marginTop: 'auto', color: '#fb7185' }}
+          onClick={() => navigate('/')}
+          style={{ color: 'var(--text-secondary)' }}
         >
-          <LogOut size={20} />
+          <Globe size={19} aria-hidden="true" />
+          <span>Página Pública</span>
+        </button>
+
+        <button
+          className="dock-item"
+          onClick={handleLogout}
+          style={{ color: '#fb7185' }}
+        >
+          <LogOut size={20} aria-hidden="true" />
           <span>Sair</span>
         </button>
       </nav>

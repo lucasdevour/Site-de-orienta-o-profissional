@@ -66,6 +66,20 @@ def init_db():
     )
     ''')
 
+    # Histórico de Currículos Sob Medida gerados por vaga (career-ops / Resume-Matcher)
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS curriculos_adaptados (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL,
+        titulo_vaga TEXT NOT NULL,
+        empresa TEXT DEFAULT '',
+        match_score INTEGER DEFAULT 0,
+        dados_json TEXT NOT NULL,
+        data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(email) REFERENCES usuarios_web(email)
+    )
+    ''')
+
     # Migrações seguras para bancos existentes
     for col, default in (("estado", "''"), ("cidade", "''"), ("termos", "''"), ("alerta_freq", "'diario'")):
         try:
@@ -251,3 +265,87 @@ def get_portfolio_publico(slug: str) -> Optional[Dict[str, Any]]:
         return {"slug": row["slug"], "dados": json.loads(row["dados_publicos_json"]), "atualizado_em": row["data_atualizacao"]}
     except Exception:
         return None
+
+
+def salvar_curriculo_adaptado(email: str, titulo_vaga: str, empresa: str, match_score: int, dados_cv: Dict[str, Any]) -> Dict[str, Any]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        INSERT INTO curriculos_adaptados (email, titulo_vaga, empresa, match_score, dados_json)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (email, titulo_vaga or "Vaga", empresa or "Empresa", int(match_score or 0), json.dumps(dados_cv, ensure_ascii=False))
+    )
+    novo_id = cursor.lastrowid
+    conn.commit()
+    cursor.execute("SELECT id, email, titulo_vaga, empresa, match_score, dados_json, data_criacao FROM curriculos_adaptados WHERE id = ?", (novo_id,))
+    row = dict(cursor.fetchone())
+    conn.close()
+    row["dados"] = json.loads(row.pop("dados_json"))
+    return row
+
+
+def listar_curriculos_adaptados(email: str) -> List[Dict[str, Any]]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id, titulo_vaga, empresa, match_score, dados_json, data_criacao FROM curriculos_adaptados WHERE email = ? ORDER BY id DESC LIMIT 30",
+        (email,)
+    )
+    itens = []
+    for r in cursor.fetchall():
+        d = dict(r)
+        try:
+            d["dados"] = json.loads(d.pop("dados_json"))
+        except Exception:
+            d["dados"] = {}
+        itens.append(d)
+    conn.close()
+    return itens
+
+
+def deletar_curriculo_adaptado(email: str, item_id: int) -> bool:
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM curriculos_adaptados WHERE id = ? AND email = ?", (item_id, email))
+    ok = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def obter_resumo_dashboard(email: str) -> Dict[str, Any]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT status, COUNT(*) as qtd FROM candidaturas WHERE email = ? GROUP BY status", (email,))
+    contagem_kanban = {r["status"]: r["qtd"] for r in cursor.fetchall()}
+
+    cursor.execute("SELECT COUNT(*) FROM curriculos_adaptados WHERE email = ?", (email,))
+    total_adaptados = cursor.fetchone()[0]
+
+    cursor.execute("SELECT slug FROM portfolios_publicos WHERE email = ?", (email,))
+    row_port = cursor.fetchone()
+    slug_portfolio = row_port["slug"] if row_port else None
+
+    cursor.execute("SELECT alerta_freq FROM usuarios_web WHERE email = ?", (email,))
+    row_user = cursor.fetchone()
+    alerta_freq = (row_user["alerta_freq"] if row_user else "diario") or "diario"
+
+    conn.close()
+    return {
+        "kanban": {
+            "total": sum(contagem_kanban.values()),
+            "salva": contagem_kanban.get("salva", 0),
+            "aplicada": contagem_kanban.get("aplicada", 0),
+            "entrevista": contagem_kanban.get("entrevista", 0),
+            "oferta": contagem_kanban.get("oferta", 0),
+        },
+        "total_curriculos_adaptados": total_adaptados,
+        "portfolio_slug": slug_portfolio,
+        "alerta_freq": alerta_freq,
+    }
