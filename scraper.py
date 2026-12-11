@@ -1,9 +1,19 @@
 import asyncio
+import os
 import re
 import urllib.parse
 import requests
 import unicodedata
 from bs4 import BeautifulSoup
+
+
+GITHUB_VAGAS_REPOS = [
+    ("backend-br/vagas", "GitHub Vagas BR (backend-br)", "verificada"),
+    ("frontendbr/vagas", "GitHub Vagas BR (frontendbr)", None),
+    ("react-brasil/vagas", "GitHub Vagas BR (react-brasil)", None),
+    ("androiddevbr/vagas", "GitHub Vagas BR (androiddevbr)", None),
+    ("soujava/vagas-java", "GitHub Vagas BR (soujava)", None),
+]
 
 
 def normalizar_texto(texto: str) -> str:
@@ -140,46 +150,92 @@ async def buscar_vagas_por_parametros(estado: str, cidade: str, termos_busca: li
         except Exception as e:
             print(f"Erro ao consultar Vagas-Dev API: {e}")
 
-        # Busca complementar em repositórios brasileiros do GitHub (backend-br/vagas)
-        try:
-            url_gh = "https://api.github.com/repos/backend-br/vagas/issues?state=open&labels=verificada&per_page=15"
-            resp_gh = await loop.run_in_executor(
-                None,
-                lambda u=url_gh: requests.get(u, headers={"User-Agent": "CarreiraIA/1.0", "Accept": "application/vnd.github+json"}, timeout=5)
-            )
-            if resp_gh.status_code == 200:
-                issues = resp_gh.json()
-                if isinstance(issues, list):
-                    termo_norm = normalizar_texto(termo_limpo)
-                    tokens_termo = [t for t in termo_norm.split() if len(t) >= 2]
-                    adicionados_gh = 0
-                    for iss in issues:
-                        if adicionados_gh >= 3:
-                            break
-                        if iss.get("pull_request"):
+        # Busca complementar na API oficial Adzuna Brasil (todas as áreas, todo o Brasil)
+        adzuna_id = (os.getenv("ADZUNA_APP_ID") or "").strip()
+        adzuna_key = (os.getenv("ADZUNA_APP_KEY") or "").strip()
+        if adzuna_id and adzuna_key:
+            try:
+                params_adz = {
+                    "app_id": adzuna_id,
+                    "app_key": adzuna_key,
+                    "results_per_page": 6,
+                    "what": termo_limpo,
+                    "content-type": "application/json",
+                }
+                if cidade_limpa and normalizar_texto(cidade_limpa) not in ("brasil", "remoto", "home office"):
+                    params_adz["where"] = cidade_limpa
+                url_adz = "https://api.adzuna.com/v1/api/jobs/br/search/1"
+                resp_adz = await loop.run_in_executor(
+                    None,
+                    lambda u=url_adz, p=params_adz: requests.get(u, params=p, timeout=6)
+                )
+                if resp_adz.status_code == 200:
+                    for j in resp_adz.json().get("results", [])[:5]:
+                        link_adz = j.get("redirect_url") or ""
+                        if not link_adz or link_adz in links_vistos:
                             continue
-                        link_gh = iss.get("html_url") or ""
-                        if not link_gh or link_gh in links_vistos:
-                            continue
-                        labels_txt = " ".join(lb.get("name", "") for lb in (iss.get("labels") or []))
-                        texto_gh = normalizar_texto(f"{iss.get('title') or ''} {labels_txt} {(iss.get('body') or '')[:600]}")
-                        if tokens_termo and not any(tok in texto_gh for tok in tokens_termo):
-                            continue
-                        links_vistos.add(link_gh)
+                        links_vistos.add(link_adz)
+                        empresa_adz = (j.get("company") or {}).get("display_name") or "Empresa no Brasil"
+                        local_adz = (j.get("location") or {}).get("display_name") or (cidade_limpa or "Brasil")
                         vagas_encontradas.append({
-                            "plataforma": "GitHub Vagas BR (backend-br)",
-                            "titulo": iss.get("title") or termo_limpo,
-                            "empresa": "Comunidade Tech Brasil",
-                            "descricao": limpar_html(iss.get("body") or f"Vaga verificada via GitHub backend-br: {iss.get('title')}"),
-                            "nivel": labels_txt or "Tech / Brasil",
-                            "link": link_gh,
-                            "cidade": "Brasil / Remoto",
+                            "plataforma": "Adzuna Brasil",
+                            "titulo": j.get("title") or termo_limpo,
+                            "empresa": empresa_adz,
+                            "descricao": limpar_html(j.get("description") or ""),
+                            "nivel": j.get("contract_time") or "Profissional",
+                            "link": link_adz,
+                            "cidade": local_adz,
                             "termo": termo_limpo
                         })
-                        adicionados_gh += 1
                         encontrou_no_termo += 1
-        except Exception as e:
-            print(f"Erro ao consultar GitHub backend-br: {e}")
+            except Exception as e:
+                print(f"Erro ao consultar Adzuna Brasil: {e}")
+
+        # Busca complementar em repositórios brasileiros do GitHub (Tech Brasil)
+        termo_norm_gh = normalizar_texto(termo_limpo)
+        tokens_termo_gh = [t for t in termo_norm_gh.split() if len(t) >= 2]
+        for repo_slug, plat_gh, label_req in GITHUB_VAGAS_REPOS:
+            try:
+                url_gh = f"https://api.github.com/repos/{repo_slug}/issues?state=open&per_page=10"
+                if label_req:
+                    url_gh += f"&labels={urllib.parse.quote(label_req)}"
+                resp_gh = await loop.run_in_executor(
+                    None,
+                    lambda u=url_gh: requests.get(u, headers={"User-Agent": "CarreiraIA/1.0", "Accept": "application/vnd.github+json"}, timeout=4)
+                )
+                if resp_gh.status_code != 200:
+                    continue
+                issues = resp_gh.json()
+                if not isinstance(issues, list):
+                    continue
+                adicionados_gh = 0
+                for iss in issues:
+                    if adicionados_gh >= 2:
+                        break
+                    if iss.get("pull_request"):
+                        continue
+                    link_gh = iss.get("html_url") or ""
+                    if not link_gh or link_gh in links_vistos:
+                        continue
+                    labels_txt = " ".join(lb.get("name", "") for lb in (iss.get("labels") or []))
+                    texto_gh = normalizar_texto(f"{iss.get('title') or ''} {labels_txt} {(iss.get('body') or '')[:500]}")
+                    if tokens_termo_gh and not any(tok in texto_gh for tok in tokens_termo_gh):
+                        continue
+                    links_vistos.add(link_gh)
+                    vagas_encontradas.append({
+                        "plataforma": plat_gh,
+                        "titulo": iss.get("title") or termo_limpo,
+                        "empresa": "Comunidade Tech Brasil",
+                        "descricao": limpar_html(iss.get("body") or f"Vaga verificada via {repo_slug}: {iss.get('title')}"),
+                        "nivel": labels_txt or "Tech / Brasil",
+                        "link": link_gh,
+                        "cidade": "Brasil / Remoto",
+                        "termo": termo_limpo
+                    })
+                    adicionados_gh += 1
+                    encontrou_no_termo += 1
+            except Exception as e:
+                print(f"Erro ao consultar GitHub {repo_slug}: {e}")
 
         # Busca complementar na API pública Remotive (vagas remotas reais)
         try:
