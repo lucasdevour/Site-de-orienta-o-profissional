@@ -73,8 +73,7 @@ class CandidaturaUpdate(BaseModel):
 
 
 def get_db():
-    conn = sqlite3.connect(DB_NAME, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    conn = database.get_connection()
     try:
         yield conn
     finally:
@@ -984,7 +983,11 @@ Retorne APENAS um JSON válido (sem markdown ```json):
 @app.get("/api/health")
 def health_check():
     llm_ativo = any(bool(os.getenv(k)) for k in ("DEEPSEEK_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"))
-    return {"status": "ok", "llm_ativo": llm_ativo}
+    return {
+        "status": "ok",
+        "llm_ativo": llm_ativo,
+        "banco": "postgresql" if database.IS_POSTGRES else "sqlite"
+    }
 
 
 # Visão Geral Unificada do Candidato (1 chamada para KPIs do Dashboard)

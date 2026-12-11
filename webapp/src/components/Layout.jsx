@@ -24,37 +24,38 @@ export default function Layout() {
         <div className="sidebar-brand">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              background: 'var(--gradient-brand)',
+              width: '32px',
+              height: '32px',
+              borderRadius: '8px',
+              background: '#2563eb',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 0 16px rgba(59,130,246,0.4)'
+              color: '#fff'
             }}>
-              <Sparkles size={18} color="#fff" />
+              <Sparkles size={16} aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-gradient" style={{ fontSize: '1.2rem', lineHeight: 1.1 }}>Carreira IA</h2>
-              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                Match & Currículos Brasil
+              <h2 style={{ fontSize: '1.08rem', lineHeight: 1.1, color: '#fafafa' }}>Carreira IA</h2>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                Studio de Empregabilidade
               </span>
             </div>
           </div>
           {email && (
             <div style={{
-              marginTop: '0.6rem',
-              padding: '6px 10px',
-              background: 'rgba(255,255,255,0.03)',
-              borderRadius: '8px',
-              fontSize: '0.75rem',
+              marginTop: '0.5rem',
+              padding: '5px 8px',
+              background: '#141418',
+              border: '1px solid var(--border-color)',
+              borderRadius: '6px',
+              fontSize: '0.73rem',
               color: 'var(--text-secondary)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap'
             }}>
-              👤 {email}
+              {email}
             </div>
           )}
         </div>

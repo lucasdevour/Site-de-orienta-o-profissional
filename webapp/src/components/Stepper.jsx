@@ -255,48 +255,36 @@ export default function Stepper() {
   const exp3 = formData.empresa3 || formData.cargo3 ? `${formData.cargo3 || ''} - ${formData.empresa3 || ''} (${formData.periodo3 || ''})\n${formData.funcoes3 || ''}` : '';
 
   return (
-    <div className="glass-panel" style={{ padding: '1.75rem', overflowX: 'hidden' }}>
-      {/* Importador Automático de Currículo PDF */}
+    <div className="glass-panel" style={{ padding: '1.5rem', overflowX: 'hidden' }}>
+      {/* Barra compacta de ações do editor */}
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: '0.85rem',
-        padding: '0.95rem 1.15rem',
-        borderRadius: 'var(--radius-md)',
-        background: 'rgba(16, 185, 129, 0.08)',
-        border: '1px dashed rgba(16, 185, 129, 0.45)',
-        marginBottom: '1.5rem'
+        gap: '0.75rem',
+        paddingBottom: '1rem',
+        borderBottom: '1px solid var(--border-subtle)',
+        marginBottom: '1.25rem'
       }}>
-        <div>
-          <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-            📄 Já tem um currículo em PDF? Importe em segundos!
-          </strong>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-            Suba seu PDF antigo e a IA preenche seus dados, experiências e formação automaticamente.
-          </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            Importe seu PDF antigo ou edite os passos abaixo
+          </span>
           {importMsg && (
-            <p style={{ fontSize: '0.8rem', marginTop: '4px', color: importMsg.tipo === 'ok' ? '#34d399' : '#fb7185', fontWeight: 600 }}>
+            <span style={{ fontSize: '0.8rem', color: importMsg.tipo === 'ok' ? 'var(--accent-emerald)' : 'var(--accent-rose)', fontWeight: 600 }}>
               {importMsg.texto}
-            </p>
+            </span>
           )}
         </div>
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          <label style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--gradient-emerald)',
-            color: 'white',
-            padding: '0.6rem 1.1rem',
-            borderRadius: '10px',
-            fontSize: '0.84rem',
-            fontWeight: 700,
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <label className="btn-emerald" style={{
+            padding: '0.5rem 0.9rem',
+            fontSize: '0.82rem',
             cursor: importandoPdf ? 'wait' : 'pointer'
           }}>
-            {importandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-            {importandoPdf ? 'Lendo PDF...' : 'Importar Currículo PDF'}
+            {importandoPdf ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+            {importandoPdf ? 'Lendo PDF...' : 'Importar PDF'}
             <input
               type="file"
               accept=".pdf,application/pdf"
@@ -309,10 +297,10 @@ export default function Stepper() {
             type="button"
             className="btn-secondary"
             onClick={() => setShowPreview(!showPreview)}
-            style={{ padding: '0.58rem 0.95rem', fontSize: '0.82rem' }}
+            style={{ padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}
           >
             {showPreview ? <EyeOff size={15} /> : <Eye size={15} />}
-            {showPreview ? 'Ocultar Prévia A4' : 'Mostrar Prévia A4 ao Vivo'}
+            {showPreview ? 'Ocultar Prévia A4' : 'Mostrar Prévia A4'}
           </button>
         </div>
       </div>
@@ -870,7 +858,7 @@ export default function Stepper() {
             marginBottom: '0.65rem'
           }}>
             <span className="badge badge-primary" style={{ fontSize: '0.72rem' }}>
-              👁️ Live Preview A4 em Tempo Real
+              Live Preview A4
             </span>
             <select
               value={previewTemplateId}

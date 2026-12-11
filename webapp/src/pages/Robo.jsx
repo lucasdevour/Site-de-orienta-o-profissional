@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   Loader2, Search, Sparkles, ExternalLink, Copy, CheckCircle2,
-  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus, BookOpen
+  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus, BookOpen, X, Building2, MapPin
 } from 'lucide-react';
 import { gerarCurriculoSobMedidaIA, avaliarEntrevistaSTAR, estudarGapIA } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
@@ -73,6 +73,7 @@ export default function Robo() {
   const [modeloPdfId, setModeloPdfId] = useState('1');
   const [abaEstudio, setAbaEstudio] = useState('curriculo'); // 'curriculo' | 'gaps' | 'entrevista'
   const [copiadoMsg, setCopiadoMsg] = useState('');
+  const [erroMsg, setErroMsg] = useState('');
   const [salvandoBase, setSalvandoBase] = useState(false);
   const [salvasMap, setSalvasMap] = useState({});
 
@@ -293,15 +294,16 @@ export default function Robo() {
   const avaliarResposta = async (idx, pergunta) => {
     const resp = respostasEntrevista[idx] || '';
     if (resp.trim().length < 10) {
-      alert('Fale no microfone ou digite sua resposta antes de avaliar.');
+      setErroMsg('Fale no microfone ou digite sua resposta antes de avaliar.');
       return;
     }
+    setErroMsg('');
     setAvaliandoIdx(idx);
     try {
       const res = await avaliarEntrevistaSTAR(pergunta, resp, vagaSelecionada?.titulo || 'Vaga');
       setAvaliacoesEntrevista((prev) => ({ ...prev, [idx]: res }));
     } catch (err) {
-      alert(err.message);
+      setErroMsg(err.message);
     } finally {
       setAvaliandoIdx(null);
     }
@@ -319,11 +321,12 @@ export default function Robo() {
     setCarregandoGap(true);
     setGapEstudoAtivo(null);
     setRespostasQuiz({});
+    setErroMsg('');
     try {
       const res = await estudarGapIA(gap, vagaSelecionada?.titulo || 'Vaga');
       setGapEstudoAtivo(res);
     } catch (err) {
-      alert(err.message);
+      setErroMsg(err.message);
     } finally {
       setCarregandoGap(false);
     }
@@ -341,99 +344,63 @@ export default function Robo() {
   return (
     <div style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '4rem' }}>
       {/* Header Principal */}
-      <div style={{ marginBottom: '1.75rem' }}>
-        <span className="badge badge-blue" style={{ marginBottom: '0.5rem' }}>
-          RADAR INTELIGENTE • JOB MATCHER + INJOBMAN + HIREME
-        </span>
-        <h1 style={{ fontSize: '2rem', marginBottom: '0.35rem' }}>
-          Radar de Vagas & Gerador de Currículo Sob Medida
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Encontre vagas com Match automático para o seu currículo atual, explore novas áreas livremente e gere um currículo personalizado com IA para qualquer vaga escolhida.
-        </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+        <div>
+          <h1 style={{ fontSize: '1.75rem', marginBottom: '0.25rem' }}>
+            Vagas &amp; Estúdio IA
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+            Encontre vagas alinhadas ao seu currículo ou cole qualquer vaga externa para adaptar seu CV e treinar para a entrevista.
+          </p>
+        </div>
       </div>
 
-      {/* Seletor de Modo: Match pelo Currículo vs Busca Livre vs Colar Vaga */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem', marginBottom: '1.5rem' }}>
+      {erroMsg && (
+        <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.1)', border: '1px solid rgba(244, 63, 94, 0.3)', color: 'var(--accent-rose)', fontSize: '0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>{erroMsg}</span>
+          <button type="button" className="secondary" onClick={() => setErroMsg('')} style={{ padding: '4px 8px', fontSize: '0.75rem' }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Seletor de Modo Compacto */}
+      <div className="tab-bar" style={{ marginBottom: '1.25rem' }}>
         <button
           type="button"
           onClick={buscarPorMeuCurriculo}
-          style={{
-            background: modoBusca === 'curriculo' ? 'var(--gradient-brand)' : 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            padding: '1rem 1.25rem',
-            textAlign: 'left',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-            boxShadow: modoBusca === 'curriculo' ? '0 8px 20px rgba(59,130,246,0.35)' : 'none'
-          }}
+          className={`tab-btn ${modoBusca === 'curriculo' ? 'active' : ''}`}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.98rem' }}>
-            <Target size={18} /> 1. Match com Meu Currículo
-          </div>
-          <span style={{ fontSize: '0.78rem', opacity: 0.85, fontWeight: 400 }}>
-            Busca vagas usando automaticamente seu objetivo e experiências salvas.
-          </span>
+          <Target size={15} /> Match com Meu Currículo
         </button>
-
         <button
           type="button"
           onClick={() => setModoBusca('livre')}
-          style={{
-            background: modoBusca === 'livre' ? 'var(--gradient-brand)' : 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            padding: '1rem 1.25rem',
-            textAlign: 'left',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-            boxShadow: modoBusca === 'livre' ? '0 8px 20px rgba(59,130,246,0.35)' : 'none'
-          }}
+          className={`tab-btn ${modoBusca === 'livre' ? 'active' : ''}`}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.98rem' }}>
-            <Compass size={18} /> 2. Explorar Outras Vagas Livremente
-          </div>
-          <span style={{ fontSize: '0.78rem', opacity: 0.85, fontWeight: 400 }}>
-            Pesquise qualquer outra área, cargo ou cidade e veja o que falta para dar Match.
-          </span>
+          <Compass size={15} /> Explorar Vagas
         </button>
-
         <button
           type="button"
           onClick={() => setModoBusca('colar')}
-          style={{
-            background: modoBusca === 'colar' ? 'var(--gradient-brand)' : 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            padding: '1rem 1.25rem',
-            textAlign: 'left',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-            boxShadow: modoBusca === 'colar' ? '0 8px 20px rgba(59,130,246,0.35)' : 'none'
-          }}
+          className={`tab-btn ${modoBusca === 'colar' ? 'active' : ''}`}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.98rem' }}>
-            <Sparkles size={18} /> 3. Colar Vaga da Gupy / LinkedIn
-          </div>
-          <span style={{ fontSize: '0.78rem', opacity: 0.85, fontWeight: 400 }}>
-            Achou uma vaga fora daqui? Cole a descrição e gere um currículo sob medida para ela.
-          </span>
+          <Sparkles size={15} /> Colar Vaga Externa
         </button>
       </div>
 
       {/* Painel de Busca ou Colagem */}
       {modoBusca !== 'colar' ? (
-        <div className="glass-panel animate-fade-in" style={{ padding: '1.75rem', marginBottom: '2rem' }}>
+        <div className="glass-panel animate-fade-in" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
-            <h3 style={{ fontSize: '1.1rem' }}>
+            <h3 style={{ fontSize: '1.05rem' }}>
               {modoBusca === 'curriculo'
-                ? '🎯 Buscando vagas alinhadas ao seu Currículo Base'
-                : '🔎 Pesquisa Livre de Vagas em Qualquer Área'}
+                ? 'Vagas alinhadas ao seu Currículo Base'
+                : 'Pesquisa livre de vagas'}
             </h3>
             {curriculoBase?.objetivo && modoBusca === 'curriculo' && (
               <span className="badge badge-green">
-                Seu Objetivo Atual: {curriculoBase.objetivo}
+                Objetivo: {curriculoBase.objetivo}
               </span>
             )}
           </div>
@@ -551,7 +518,7 @@ export default function Robo() {
             gap: '0.6rem'
           }}>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              🌐 <strong>Radar Direto nos Portais (Live Job Hunter):</strong> Abrir busca filtrada por <em>"{(buscaConfig.termos || 'Vagas').split(',')[0].trim()}"</em> e colar na Aba 3:
+              <strong>Abrir busca nos portais:</strong> filtrar por <em>&ldquo;{(buscaConfig.termos || 'Vagas').split(',')[0].trim()}&rdquo;</em> e colar na aba Colar Vaga Externa
             </span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
               {[
@@ -587,9 +554,9 @@ export default function Robo() {
           </div>
         </div>
       ) : (
-        <div className="glass-panel animate-fade-in" style={{ padding: '1.75rem', marginBottom: '2rem' }}>
-          <h3 style={{ fontSize: '1.15rem', marginBottom: '0.4rem' }}>
-            ✨ Analisar Vaga Externa (Gupy, LinkedIn, Sólides, Indeed) & Gerar Currículo
+        <div className="glass-panel animate-fade-in" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
+          <h3 style={{ fontSize: '1.08rem', marginBottom: '0.35rem' }}>
+            Analisar vaga externa e gerar currículo sob medida
           </h3>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
             Cole os dados de qualquer vaga que você viu na internet. Nossa IA vai mostrar o que falta para você ser um Match e gerar um currículo adaptado para ela.
@@ -706,18 +673,22 @@ export default function Robo() {
                       <h4 style={{ fontSize: '1.2rem', color: '#fff', marginBottom: '0.25rem' }}>
                         {vaga.titulo}
                       </h4>
-                      <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                        🏢 <strong>{vaga.empresa || 'Empresa Confidencial'}</strong> • 📍 {vaga.cidade} • 🌐 {vaga.plataforma}
+                      <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Building2 size={13} /> <strong>{vaga.empresa || 'Empresa Confidencial'}</strong></span>
+                        <span>•</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><MapPin size={13} /> {vaga.cidade}</span>
+                        <span>•</span>
+                        <span>{vaga.plataforma}</span>
                       </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span className={`badge ${score >= 78 ? 'badge-green' : score >= 55 ? 'badge-blue' : 'badge-amber'}`} style={{ fontSize: '0.88rem', padding: '6px 14px' }}>
-                        🎯 Match ATS: {score}% ({match.match_tier})
+                      <span className={`badge ${score >= 78 ? 'badge-green' : score >= 55 ? 'badge-blue' : 'badge-amber'}`} style={{ fontSize: '0.82rem', padding: '5px 11px' }}>
+                        Match ATS: {score}% ({match.match_tier})
                       </span>
                       {typeof match.hr_score === 'number' && (
-                        <span className="badge badge-purple" style={{ fontSize: '0.82rem', padding: '6px 12px' }}>
-                          👤 Nota RH: {match.hr_score}%
+                        <span className="badge badge-purple" style={{ fontSize: '0.8rem', padding: '5px 10px' }}>
+                          Nota RH: {match.hr_score}%
                         </span>
                       )}
                       <span className={`badge ${xray.risk_score > 60 ? 'badge-rose' : 'badge-green'}`}>
@@ -744,10 +715,10 @@ export default function Robo() {
                   )}
 
                   {/* Raio-X Rápido: O que você tem vs O que falta para ser um Match */}
-                  <div className="grid-2" style={{ background: 'rgba(7, 11, 20, 0.55)', padding: '0.9rem 1rem', borderRadius: '10px', marginBottom: '0.85rem', gap: '0.75rem' }}>
+                  <div className="grid-2" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', padding: '0.85rem 1rem', borderRadius: '8px', marginBottom: '0.85rem', gap: '0.75rem' }}>
                     <div>
-                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', marginBottom: '4px' }}>
-                        ✅ Pontos em comum com seu currículo:
+                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-emerald)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                        Pontos em comum com seu currículo
                       </div>
                       <div style={{ fontSize: '0.83rem', color: 'var(--text-primary)' }}>
                         {match.matched_keywords && match.matched_keywords.length > 0
@@ -756,8 +727,8 @@ export default function Robo() {
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', marginBottom: '4px' }}>
-                        ⚠️ O que fazer para subir seu Match nesta vaga:
+                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-amber)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                        O que fazer para subir seu Match
                       </div>
                       <div style={{ fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
                         {match.tailoring_action || 'Clique abaixo para a IA adaptar seu currículo com as palavras-chave desta vaga.'}
@@ -765,11 +736,11 @@ export default function Robo() {
                     </div>
                   </div>
 
-                  {/* Citações Verificáveis do Currículo (sliday/resume-job-matcher) */}
+                  {/* Citações Verificáveis do Currículo */}
                   {match.evidencias && match.evidencias.length > 0 && (
-                    <div style={{ background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px', padding: '0.7rem 0.9rem', marginBottom: '1rem' }}>
+                    <div style={{ background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.18)', borderRadius: '8px', padding: '0.7rem 0.9rem', marginBottom: '1rem' }}>
                       <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', marginBottom: '4px' }}>
-                        🔎 Evidências citadas do seu currículo:
+                        Evidências citadas do seu currículo
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
                         {match.evidencias.slice(0, 3).map((ev, eIdx) => (
@@ -856,70 +827,76 @@ export default function Robo() {
                 </h2>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <div className="badge badge-amber" style={{ fontSize: '0.88rem', padding: '6px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="badge badge-amber" style={{ fontSize: '0.84rem', padding: '5px 11px' }}>
                   Antes: {resultadoIA.match_atual}%
                 </div>
-                <span style={{ fontWeight: 800, color: '#34d399' }}>➔</span>
-                <div className="badge badge-green" style={{ fontSize: '0.95rem', padding: '7px 14px' }}>
-                  🚀 Novo Match IA: {resultadoIA.match_pos_otimizacao}%
+                <span style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>→</span>
+                <div className="badge badge-green" style={{ fontSize: '0.88rem', padding: '5px 12px' }}>
+                  Novo Match IA: {resultadoIA.match_pos_otimizacao}%
                 </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => { setResultadoIA(null); setVagaSelecionada(null); }}
+                  title="Fechar Estúdio IA"
+                  style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                >
+                  <X size={15} /> Fechar
+                </button>
               </div>
             </div>
 
             {copiadoMsg && (
-              <div style={{ marginBottom: '1rem', padding: '10px 14px', background: 'rgba(16,185,129,0.15)', border: '1px solid #10b981', borderRadius: '8px', color: '#34d399', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CheckCircle2 size={18} /> {copiadoMsg}
+              <div style={{ marginBottom: '1rem', padding: '10px 14px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', borderRadius: '8px', color: 'var(--accent-emerald)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CheckCircle2 size={17} /> {copiadoMsg}
               </div>
             )}
 
             {/* Abas do Estúdio IA */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+            <div className="tab-bar" style={{ marginBottom: '1.25rem' }}>
               <button
                 type="button"
                 onClick={() => setAbaEstudio('curriculo')}
-                className={abaEstudio === 'curriculo' ? '' : 'secondary'}
-                style={{ flex: 1, minWidth: '210px', fontSize: '0.88rem' }}
+                className={`tab-btn ${abaEstudio === 'curriculo' ? 'active' : ''}`}
               >
-                📄 1. Novo Currículo Gerado (Baixar PDF / Word)
+                <FileText size={15} /> 1. Novo Currículo Gerado
               </button>
               <button
                 type="button"
                 onClick={() => setAbaEstudio('gaps')}
-                className={abaEstudio === 'gaps' ? '' : 'secondary'}
-                style={{ flex: 1, minWidth: '210px', fontSize: '0.88rem' }}
+                className={`tab-btn ${abaEstudio === 'gaps' ? 'active' : ''}`}
               >
-                🎯 2. O Que Fazer Para Ser um Match + Carta
+                <Target size={15} /> 2. Gaps, Mini-Aulas &amp; Carta
               </button>
               <button
                 type="button"
                 onClick={() => setAbaEstudio('entrevista')}
-                className={abaEstudio === 'entrevista' ? '' : 'secondary'}
-                style={{ flex: 1, minWidth: '210px', fontSize: '0.88rem' }}
+                className={`tab-btn ${abaEstudio === 'entrevista' ? 'active' : ''}`}
               >
-                🎤 3. Entrevista STAR & Pretensão Salarial
+                <Mic size={15} /> 3. Entrevista STAR &amp; Salário
               </button>
             </div>
 
             {/* ABA 1: NOVO CURRÍCULO GERADO PELA IA + EXPORTAÇÃO IMEDIATA */}
             {abaEstudio === 'curriculo' && (
               <div className="animate-fade-in">
-                <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '1rem', marginBottom: '1rem', fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                  ✨ <strong>Módulo Injobman ativo:</strong> Abaixo está a versão do seu currículo reescrita pela IA especificamente para passar na triagem da vaga de <strong>{vagaSelecionada?.titulo}</strong>. Você pode revisar/editar qualquer texto abaixo e baixar o PDF ou Word na hora!
+                <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', padding: '0.9rem 1rem', marginBottom: '1rem', fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                  <strong>Currículo Sob Medida:</strong> versão reescrita para a vaga de <strong>{vagaSelecionada?.titulo}</strong>. Revise os campos abaixo e baixe em PDF ou Word.
                 </div>
 
                 {resultadoIA.verificacao_fatos && (
                   <div style={{
                     background: resultadoIA.verificacao_fatos.aprovado ? 'rgba(59, 130, 246, 0.08)' : 'rgba(245, 158, 11, 0.12)',
-                    border: resultadoIA.verificacao_fatos.aprovado ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(245, 158, 11, 0.45)',
-                    borderRadius: '10px',
-                    padding: '0.85rem 1rem',
-                    marginBottom: '1.15rem',
+                    border: resultadoIA.verificacao_fatos.aprovado ? '1px solid rgba(59, 130, 246, 0.25)' : '1px solid rgba(245, 158, 11, 0.4)',
+                    borderRadius: '8px',
+                    padding: '0.8rem 1rem',
+                    marginBottom: '1.1rem',
                     fontSize: '0.83rem'
                   }}>
-                    <strong>🛡️ Verificador Anti-Alucinação (Career-Ops):</strong>{' '}
+                    <strong>Verificador Anti-Alucinação:</strong>{' '}
                     {resultadoIA.verificacao_fatos.aprovado
-                      ? 'Nenhuma empresa ou métrica inventada detectada. Clichês genéricos de IA filtrados.'
+                      ? 'Nenhuma empresa ou métrica inventada detectada. Clichês genéricos filtrados.'
                       : resultadoIA.verificacao_fatos.alertas.join(' ')}
                   </div>
                 )}
@@ -971,9 +948,9 @@ export default function Robo() {
                 </div>
 
                 {/* Barra de Exportação Direta em PDF / Word */}
-                <div style={{ background: 'rgba(7, 11, 20, 0.75)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', marginTop: '1.25rem' }}>
-                  <h4 style={{ marginBottom: '0.85rem', fontSize: '1rem' }}>
-                    📥 Exportar Este Novo Currículo Otimizado
+                <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1.15rem', marginTop: '1.25rem' }}>
+                  <h4 style={{ marginBottom: '0.75rem', fontSize: '0.95rem' }}>
+                    Exportar Currículo Otimizado
                   </h4>
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
                     <select
@@ -1043,20 +1020,20 @@ export default function Robo() {
             {abaEstudio === 'gaps' && (
               <div className="animate-fade-in">
                 <div className="grid-2" style={{ marginBottom: '1.25rem' }}>
-                  <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '1.1rem' }}>
-                    <h4 style={{ color: '#34d399', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
-                      ✅ Pontos Fortes que Você Já Tem
+                  <div style={{ background: 'rgba(16, 185, 129, 0.06)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '1.1rem' }}>
+                    <h4 style={{ color: 'var(--accent-emerald)', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
+                      Pontos Fortes que Você Já Tem
                     </h4>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {(resultadoIA.pontos_fortes || []).map((pf, i) => (
-                        <span key={i} className="badge badge-green">✓ {pf}</span>
+                        <span key={i} className="badge badge-green">{pf}</span>
                       ))}
                     </div>
                   </div>
 
-                  <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '10px', padding: '1.1rem' }}>
-                    <h4 style={{ color: '#fbbf24', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
-                      ⚠️ Palavras-Chave que Faltavam (Clique para Estudar + Quiz)
+                  <div style={{ background: 'rgba(245, 158, 11, 0.06)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '10px', padding: '1.1rem' }}>
+                    <h4 style={{ color: 'var(--accent-amber)', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
+                      Palavras-Chave que Faltavam (Clique para Estudar + Quiz)
                     </h4>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {(resultadoIA.gaps_faltantes || []).length > 0 ? (
@@ -1087,8 +1064,8 @@ export default function Robo() {
                     ) : (
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '8px' }}>
-                          <h4 style={{ color: '#60a5fa', fontSize: '1.05rem' }}>
-                            🎓 Mini-Aula Express: {gapEstudoAtivo.gap}
+                          <h4 style={{ color: '#60a5fa', fontSize: '1.02rem' }}>
+                            Mini-Aula Express: {gapEstudoAtivo.gap}
                           </h4>
                           <button type="button" className="secondary" onClick={() => setGapEstudoAtivo(null)} style={{ padding: '4px 10px', fontSize: '0.75rem' }}>
                             Fechar
@@ -1109,7 +1086,7 @@ export default function Robo() {
                         {gapEstudoAtivo.quiz && gapEstudoAtivo.quiz.length > 0 && (
                           <div style={{ borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: '0.85rem' }}>
                             <strong style={{ fontSize: '0.84rem', color: '#c084fc', display: 'block', marginBottom: '0.6rem' }}>
-                              🧠 Teste Rápido (Quiz):
+                              Teste Rápido (Quiz):
                             </strong>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                               {gapEstudoAtivo.quiz.map((q, qIdx) => {
@@ -1157,8 +1134,8 @@ export default function Robo() {
                                       })}
                                     </div>
                                     {respondeu && q.explicacao && (
-                                      <div style={{ fontSize: '0.78rem', color: '#34d399', marginTop: '6px' }}>
-                                        💡 {q.explicacao}
+                                      <div style={{ fontSize: '0.78rem', color: 'var(--accent-emerald)', marginTop: '6px' }}>
+                                        Dica: {q.explicacao}
                                       </div>
                                     )}
                                   </div>
@@ -1172,9 +1149,9 @@ export default function Robo() {
                   </div>
                 )}
 
-                <div style={{ background: 'rgba(7, 11, 20, 0.65)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
+                <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1.15rem', marginBottom: '1.25rem' }}>
                   <h4 style={{ color: '#60a5fa', marginBottom: '0.75rem' }}>
-                    🎯 Plano de Ação: O que fazer para conquistar esta vaga
+                    Plano de Ação: O que fazer para conquistar esta vaga
                   </h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {(resultadoIA.o_que_fazer_para_match || []).map((acao, i) => (
@@ -1188,7 +1165,7 @@ export default function Robo() {
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <h4 style={{ color: '#34d399' }}>✉️ Carta de Apresentação / Mensagem para o Recrutador</h4>
+                    <h4 style={{ color: 'var(--accent-emerald)' }}>Carta de Apresentação / Mensagem para o Recrutador</h4>
                     <button
                       type="button"
                       className="secondary"
@@ -1227,10 +1204,10 @@ export default function Robo() {
                     return (
                       <div key={i} style={{ background: 'rgba(7, 11, 20, 0.7)', border: '1px solid var(--border-color)', padding: '1.2rem', borderRadius: '10px' }}>
                         <div style={{ fontWeight: 700, color: '#fff', marginBottom: '0.45rem', fontSize: '0.96rem' }}>
-                          ❓ Pergunta {i + 1}: &ldquo;{item.pergunta}&rdquo;
+                          Pergunta {i + 1}: &ldquo;{item.pergunta}&rdquo;
                         </div>
                         <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: '0.85rem' }}>
-                          <strong style={{ color: '#34d399' }}>💡 Roteiro de Resposta STAR:</strong> {item.resposta_star}
+                          <strong style={{ color: 'var(--accent-emerald)' }}>Roteiro de Resposta STAR:</strong> {item.resposta_star}
                         </div>
 
                         {/* Área de Prática com Microfone */}
@@ -1291,9 +1268,9 @@ export default function Robo() {
 
                 {/* Banco Pessoal de Histórias STAR (open-career-skills) */}
                 {historiasStar.length > 0 && (
-                  <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '1.1rem', marginBottom: '1.5rem' }}>
+                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '1.1rem', marginBottom: '1.5rem' }}>
                     <h4 style={{ color: '#60a5fa', marginBottom: '0.6rem', fontSize: '0.95rem' }}>
-                      📚 Seu Banco Pessoal de Histórias STAR ({historiasStar.length} salvas)
+                      Seu Banco Pessoal de Histórias STAR ({historiasStar.length} salvas)
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                       {historiasStar.slice(0, 4).map((h, hIdx) => (
@@ -1308,7 +1285,7 @@ export default function Robo() {
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <h4 style={{ color: '#fbbf24' }}>💰 Como Responder &ldquo;Qual sua pretensão salarial?&rdquo; e Negociar</h4>
+                    <h4 style={{ color: 'var(--accent-amber)' }}>Como Responder &ldquo;Qual sua pretensão salarial?&rdquo; e Negociar</h4>
                     <button
                       type="button"
                       className="secondary"
