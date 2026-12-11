@@ -1,11 +1,13 @@
 import os
+import io
+import zipfile
 import sqlite3
 import bcrypt
 import json
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Depends, Request, Header, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import database
 from scraper import buscar_vagas_por_parametros
@@ -71,7 +73,7 @@ class CandidaturaUpdate(BaseModel):
 
 
 def get_db():
-    conn = sqlite3.connect(DB_NAME)
+    conn = sqlite3.connect(DB_NAME, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     try:
         yield conn
@@ -238,14 +240,15 @@ def get_preferencias(
     if email.strip().lower() != current_email.lower():
         raise HTTPException(status_code=403, detail="Acesso negado.")
     cursor = db.cursor()
-    cursor.execute("SELECT estado, cidade, termos FROM usuarios_web WHERE email = ?", (current_email,))
+    cursor.execute("SELECT estado, cidade, termos, alerta_freq FROM usuarios_web WHERE email = ?", (current_email,))
     row = cursor.fetchone()
     if not row:
-        return {"estado": "", "cidade": "", "termos": ""}
+        return {"estado": "", "cidade": "", "termos": "", "alerta_freq": "diario"}
     return {
         "estado": row["estado"] or "",
         "cidade": row["cidade"] or "",
-        "termos": row["termos"] or ""
+        "termos": row["termos"] or "",
+        "alerta_freq": row["alerta_freq"] or "diario"
     }
 
 
@@ -257,13 +260,16 @@ async def save_preferencias(
     db: sqlite3.Connection = Depends(get_db)
 ):
     data = await request.json()
+    freq = data.get("alerta_freq", "diario")
+    if freq not in ("diario", "semanal", "desativado"):
+        freq = "diario"
     cursor = db.cursor()
     cursor.execute(
-        "UPDATE usuarios_web SET estado = ?, cidade = ?, termos = ? WHERE email = ?",
-        (data.get("estado", ""), data.get("cidade", ""), data.get("termos", ""), current_email)
+        "UPDATE usuarios_web SET estado = ?, cidade = ?, termos = ?, alerta_freq = ? WHERE email = ?",
+        (data.get("estado", ""), data.get("cidade", ""), data.get("termos", ""), freq, current_email)
     )
     db.commit()
-    return {"message": "Preferências de busca salvas com sucesso!"}
+    return {"message": "Preferências de busca e alertas salvas com sucesso!"}
 
 
 # Buscar Vagas ao Vivo + Job Matcher (ATS + HR + Evidências) + RecruitXray
@@ -667,6 +673,72 @@ def delete_candidatura(cand_id: int, current_email: str = Depends(get_current_us
     if not ok:
         raise HTTPException(status_code=404, detail="Candidatura não encontrada.")
     return {"message": "Candidatura removida."}
+
+
+# Alertas de Oportunidades com Alto Match (JobMonitor style)
+@app.get("/api/alertas-vagas")
+async def get_alertas_vagas(current_email: str = Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
+    curriculo_json = database.get_curriculo_by_email(current_email) or {}
+    cursor = db.cursor()
+    cursor.execute("SELECT estado, cidade, termos, alerta_freq FROM usuarios_web WHERE email = ?", (current_email,))
+    row = cursor.fetchone()
+
+    estado = (curriculo_json.get("estado") or (row["estado"] if row else "") or "SC").strip()
+    cidade = (curriculo_json.get("cidade") or (row["cidade"] if row else "") or "Brasil").strip()
+    termos_raw = (
+        curriculo_json.get("objetivo")
+        or curriculo_json.get("cargo1")
+        or (row["termos"] if row else "")
+        or "Assistente Administrativo"
+    )
+    alerta_freq = (row["alerta_freq"] if row else "diario") or "diario"
+
+    if alerta_freq == "desativado":
+        return {"alerta_freq": "desativado", "total_alto_match": 0, "destaques": []}
+
+    termo_principal = termos_raw.split(",")[0].strip() or "Administrativo"
+    vagas = await buscar_vagas_por_parametros(estado=estado, cidade=cidade, termos_busca=[termo_principal], raio=1)
+
+    destaques = []
+    for v in vagas:
+        m = analisar_compatibilidade(v, curriculo_json=curriculo_json, termos_usuario=termos_raw)
+        if m["match_score"] >= 65:
+            destaques.append({
+                "titulo": v.get("titulo"),
+                "empresa": v.get("empresa"),
+                "cidade": v.get("cidade"),
+                "plataforma": v.get("plataforma"),
+                "link": v.get("link"),
+                "match_score": m["match_score"],
+            })
+    destaques.sort(key=lambda x: -x["match_score"])
+    return {
+        "alerta_freq": alerta_freq,
+        "termo_monitorado": termo_principal,
+        "total_alto_match": len(destaques),
+        "destaques": destaques[:4],
+    }
+
+
+# Download da Extensão Chrome Assistiva em .ZIP (1 clique)
+@app.get("/api/extensao-chrome.zip")
+def download_extensao_chrome():
+    ext_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extensao_chrome")
+    if not os.path.isdir(ext_dir):
+        raise HTTPException(status_code=404, detail="Pacote da extensão não encontrado.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for nome in ("manifest.json", "popup.html", "popup.js", "content.js"):
+            caminho = os.path.join(ext_dir, nome)
+            if os.path.exists(caminho):
+                zf.write(caminho, arcname=f"carreira-ia-extensao/{nome}")
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=carreira-ia-extensao-chrome.zip"}
+    )
 
 
 if __name__ == "__main__":

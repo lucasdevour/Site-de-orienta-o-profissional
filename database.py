@@ -56,9 +56,9 @@ def init_db():
     ''')
 
     # Migrações seguras para bancos existentes
-    for col in ("estado", "cidade", "termos"):
+    for col, default in (("estado", "''"), ("cidade", "''"), ("termos", "''"), ("alerta_freq", "'diario'")):
         try:
-            cursor.execute(f"ALTER TABLE usuarios_web ADD COLUMN {col} TEXT DEFAULT ''")
+            cursor.execute(f"ALTER TABLE usuarios_web ADD COLUMN {col} TEXT DEFAULT {default}")
         except sqlite3.OperationalError:
             pass
 

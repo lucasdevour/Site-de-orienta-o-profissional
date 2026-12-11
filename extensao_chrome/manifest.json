@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Carreira IA — Assistente Gupy & LinkedIn",
+  "version": "1.0.0",
+  "description": "Preenche formulários de candidatura (Gupy, Sólides, LinkedIn, Vagas.com) usando seu currículo salvo no Carreira IA, mantendo revisão humana antes do envio.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://site-de-orienta-o-profissional-1.onrender.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Carreira IA — Auto-Preencher"
+  }
+}

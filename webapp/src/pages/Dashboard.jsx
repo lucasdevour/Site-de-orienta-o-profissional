@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Save, Target, FileText, Sparkles, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import { User, Save, Target, FileText, Sparkles, CheckCircle2, AlertCircle, ArrowRight, Bell, ExternalLink } from 'lucide-react';
 import { authFetch, getUserEmail } from '../services/apiClient';
 
 const INICIAL_DATA = {
@@ -60,6 +60,7 @@ export default function Dashboard() {
   }));
   const [salvando, setSalvando] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [alertas, setAlertas] = useState({ alerta_freq: 'diario', total_alto_match: 0, destaques: [], termo_monitorado: '' });
 
   useEffect(() => {
     const carregarDados = async () => {
@@ -69,12 +70,19 @@ export default function Dashboard() {
         return;
       }
       try {
-        const response = await authFetch(`/curriculo/${encodeURIComponent(email)}`);
+        const [response, resAlertas] = await Promise.all([
+          authFetch(`/curriculo/${encodeURIComponent(email)}`),
+          authFetch('/alertas-vagas').catch(() => null)
+        ]);
         if (response.ok) {
           const data = await response.json();
           if (Object.keys(data).length > 0) {
             setFormData(prev => ({ ...prev, ...data }));
           }
+        }
+        if (resAlertas && resAlertas.ok) {
+          const al = await resAlertas.json();
+          setAlertas(al);
         }
       } catch (e) {
         console.error('Erro ao carregar dados:', e);
@@ -84,6 +92,23 @@ export default function Dashboard() {
     };
     carregarDados();
   }, []);
+
+  const atualizarFrequenciaAlerta = async (novaFreq) => {
+    setAlertas((prev) => ({ ...prev, alerta_freq: novaFreq }));
+    try {
+      await authFetch('/preferencias', {
+        method: 'POST',
+        body: JSON.stringify({
+          estado: formData.estado || '',
+          cidade: formData.cidade || '',
+          termos: formData.objetivo || '',
+          alerta_freq: novaFreq
+        })
+      });
+    } catch (e) {
+      console.error('Erro ao salvar frequência:', e);
+    }
+  };
 
   const salvarDados = async () => {
     try {
@@ -199,6 +224,58 @@ export default function Dashboard() {
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontSize: '0.9rem', fontWeight: 600 }}>
             <CheckCircle2 size={18} /> Seu currículo base está completo! Vá para &ldquo;Vagas & Match&rdquo; para cruzar seu perfil com vagas reais.
+          </div>
+        )}
+      </div>
+
+      {/* Radar de Alertas de Alto Match (JobMonitor) */}
+      <div className="glass-panel animate-slide-up" style={{ padding: '1.5rem', marginBottom: '2rem', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '1rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.2rem' }}>
+              <Bell size={18} color="#34d399" />
+              <h3 style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>
+                Radar de Alertas — Vagas com Alto Match ({alertas.total_alto_match || 0})
+              </h3>
+            </div>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              Monitorando automaticamente oportunidades para <strong>{alertas.termo_monitorado || formData.objetivo || 'seu perfil'}</strong>.
+            </p>
+          </div>
+          <select
+            value={alertas.alerta_freq || 'diario'}
+            onChange={(e) => atualizarFrequenciaAlerta(e.target.value)}
+            style={{ width: 'auto', padding: '7px 12px', fontSize: '0.82rem' }}
+          >
+            <option value="diario">Alertas: Diário</option>
+            <option value="semanal">Alertas: Semanal</option>
+            <option value="desativado">Alertas: Pausado</option>
+          </select>
+        </div>
+
+        {alertas.destaques && alertas.destaques.length > 0 ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0.75rem' }}>
+            {alertas.destaques.map((v, i) => (
+              <div key={i} style={{ background: 'rgba(7, 11, 20, 0.65)', padding: '0.9rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                  <span className="badge badge-green" style={{ fontSize: '0.72rem' }}>Match {v.match_score}%</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{v.plataforma}</span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff', marginBottom: '3px' }}>{v.titulo}</div>
+                <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>{v.empresa} • {v.cidade}</div>
+                {v.link && (
+                  <a href={v.link} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: '#60a5fa', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
+                    Ver vaga <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            {alertas.alerta_freq === 'desativado'
+              ? 'Alertas pausados. Reative acima para receber destaques automáticos.'
+              : 'Clique em "Ver Vagas com Match" para rodar uma varredura completa agora.'}
           </div>
         )}
       </div>
