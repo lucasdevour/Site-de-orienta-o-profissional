@@ -8,12 +8,13 @@ import {
   FileText,
   Copy,
   CheckCircle2,
-  Wand2
+  Wand2,
+  Upload,
+  Loader2
 } from 'lucide-react';
 import { otimizarCurriculo, gerarCurriculoSobMedidaIA } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
-
-const API_URL = 'https://site-de-orienta-o-profissional-1.onrender.com/api';
+import { authFetch, getUserEmail } from '../services/apiClient';
 
 const INICIAL_DATA = {
   nome: '', idade: '', nacionalidade: 'Brasileiro(a)', estado_civil: 'Solteiro(a)',
@@ -51,9 +52,13 @@ export default function Stepper() {
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState(() => ({
     ...INICIAL_DATA,
-    email: localStorage.getItem('userEmail') || ''
+    email: getUserEmail()
   }));
   const [isLoaded, setIsLoaded] = useState(false);
+
+  // Importador de PDF
+  const [importandoPdf, setImportandoPdf] = useState(false);
+  const [importMsg, setImportMsg] = useState(null);
 
   // AI States
   const [tituloVagaAlvo, setTituloVagaAlvo] = useState('');
@@ -69,13 +74,13 @@ export default function Stepper() {
 
   useEffect(() => {
     const carregarDados = async () => {
-      const email = localStorage.getItem('userEmail');
+      const email = getUserEmail();
       if (!email) {
         setIsLoaded(true);
         return;
       }
       try {
-        const response = await fetch(`${API_URL}/curriculo/${email}`);
+        const response = await authFetch(`/curriculo/${encodeURIComponent(email)}`);
         if (response.ok) {
           const data = await response.json();
           if (Object.keys(data).length > 0) setFormData(prev => ({ ...prev, ...data }));
@@ -93,13 +98,46 @@ export default function Stepper() {
     try {
       const payload = dadosCustom || formData;
       if (!payload.email) return;
-      await fetch(`${API_URL}/curriculo`, {
+      await authFetch('/curriculo', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
     } catch (e) {
       console.error('Erro ao salvar:', e);
+    }
+  };
+
+  const handleImportarPDF = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportandoPdf(true);
+    setImportMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await authFetch('/importar-curriculo-pdf', {
+        method: 'POST',
+        body: fd
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.detail || 'Não foi possível importar o PDF.');
+      }
+      const extraido = json.dados || {};
+      const mesclado = { ...formData };
+      Object.keys(extraido).forEach((k) => {
+        if (extraido[k] && typeof extraido[k] === 'string' && extraido[k].trim()) {
+          mesclado[k] = extraido[k].trim();
+        }
+      });
+      setFormData(mesclado);
+      await salvarDados(mesclado);
+      setImportMsg({ tipo: 'ok', texto: 'Currículo importado do PDF com sucesso! Revise os campos preenchidos.' });
+    } catch (err) {
+      setImportMsg({ tipo: 'erro', texto: err.message });
+    } finally {
+      setImportandoPdf(false);
+      e.target.value = '';
     }
   };
 
@@ -211,6 +249,56 @@ export default function Stepper() {
 
   return (
     <div className="glass-panel" style={{ padding: '1.75rem', overflowX: 'hidden' }}>
+      {/* Importador Automático de Currículo PDF */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '0.85rem',
+        padding: '0.95rem 1.15rem',
+        borderRadius: 'var(--radius-md)',
+        background: 'rgba(16, 185, 129, 0.08)',
+        border: '1px dashed rgba(16, 185, 129, 0.45)',
+        marginBottom: '1.5rem'
+      }}>
+        <div>
+          <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+            📄 Já tem um currículo em PDF? Importe em segundos!
+          </strong>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+            Suba seu PDF antigo e a IA preenche seus dados, experiências e formação automaticamente.
+          </p>
+          {importMsg && (
+            <p style={{ fontSize: '0.8rem', marginTop: '4px', color: importMsg.tipo === 'ok' ? '#34d399' : '#fb7185', fontWeight: 600 }}>
+              {importMsg.texto}
+            </p>
+          )}
+        </div>
+        <label style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          background: 'var(--gradient-emerald)',
+          color: 'white',
+          padding: '0.6rem 1.1rem',
+          borderRadius: '10px',
+          fontSize: '0.84rem',
+          fontWeight: 700,
+          cursor: importandoPdf ? 'wait' : 'pointer'
+        }}>
+          {importandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+          {importandoPdf ? 'Lendo PDF...' : 'Importar Currículo PDF'}
+          <input
+            type="file"
+            accept=".pdf,application/pdf"
+            onChange={handleImportarPDF}
+            disabled={importandoPdf}
+            style={{ display: 'none' }}
+          />
+        </label>
+      </div>
+
       {/* Barra de Etapas Clicável */}
       <div style={{
         display: 'grid',

@@ -96,13 +96,86 @@ def extrair_keywords_relevantes(texto_vaga: str) -> List[str]:
     return encontradas[:18]
 
 
+def encontrar_evidencias_curriculo(curriculo_json: Optional[Dict[str, Any]], matched_keywords: List[str]) -> List[Dict[str, str]]:
+    """
+    Inspirado no sliday/resume-job-matcher:
+    Cita exatamente em qual seção e trecho do currículo cada palavra-chave foi comprovada.
+    """
+    if not curriculo_json or not matched_keywords:
+        return []
+
+    mapa_secoes = [
+        ("objetivo", "Objetivo Profissional"),
+        ("resumo", "Resumo ATS"),
+        ("habilidades", "Habilidades Técnicas"),
+        ("cargo1", "Cargo (Exp. 1)"),
+        ("funcoes1", "Experiência 1"),
+        ("cargo2", "Cargo (Exp. 2)"),
+        ("funcoes2", "Experiência 2"),
+        ("cargo3", "Cargo (Exp. 3)"),
+        ("funcoes3", "Experiência 3"),
+        ("formacao", "Formação Acadêmica"),
+        ("cursos", "Cursos & Certificações"),
+        ("idiomas", "Idiomas"),
+        ("adicionais", "Informações Adicionais"),
+    ]
+
+    evidencias = []
+    for kw in matched_keywords[:6]:
+        achou = False
+        for campo, rotulo in mapa_secoes:
+            texto_bruto = str(curriculo_json.get(campo) or "").strip()
+            if not texto_bruto:
+                continue
+            if kw in normalizar(texto_bruto):
+                trecho = texto_bruto.replace("\n", " ").strip()
+                if len(trecho) > 110:
+                    trecho = trecho[:107] + "..."
+                evidencias.append({"keyword": kw, "secao": rotulo, "trecho": trecho})
+                achou = True
+                break
+        if not achou:
+            evidencias.append({"keyword": kw, "secao": "Termos de Busca", "trecho": "Presente no seu objetivo de busca."})
+    return evidencias
+
+
+def calcular_hr_score(curriculo_json: Optional[Dict[str, Any]]) -> int:
+    """
+    Inspirado no jananthan30/Resume-Builder (Dupla Pontuação ATS + HR):
+    Avalia clareza para recrutador humano (verbos de ação, métricas, resumo e completude).
+    """
+    if not curriculo_json:
+        return 30
+    pts = 20
+    if (curriculo_json.get("resumo") or "").strip():
+        pts += 15
+    if (curriculo_json.get("habilidades") or "").strip():
+        pts += 15
+    exp_text = " ".join([
+        str(curriculo_json.get("funcoes1") or ""),
+        str(curriculo_json.get("funcoes2") or ""),
+        str(curriculo_json.get("funcoes3") or "")
+    ])
+    exp_norm = normalizar(exp_text)
+    if len(exp_norm) > 60:
+        pts += 15
+    verbos_acao = ("gerenciei", "lider", "reduzi", "aument", "implant", "desenvolv", "otimiz", "conduz", "estrutur", "alcanc", "coordenei", "executei")
+    if any(v in exp_norm for v in verbos_acao):
+        pts += 15
+    if re.search(r"\d+%|\br\$|\d+\s*(pessoas|clientes|projetos|anos|meses)", exp_norm):
+        pts += 10
+    if (curriculo_json.get("formacao") or "").strip():
+        pts += 10
+    return min(100, pts)
+
+
 def analisar_compatibilidade(
     vaga: Dict[str, Any],
     curriculo_json: Optional[Dict[str, Any]] = None,
     termos_usuario: str = ""
 ) -> Dict[str, Any]:
     """
-    Executa a análise Job Matcher (ATS Score, Keywords Presentes, Gaps e Ação Recomendada).
+    Executa a análise Job Matcher (ATS Score, HR Score, Evidências Citadas, Gaps e Ação Recomendada).
     """
     titulo = vaga.get("titulo", "")
     descricao = vaga.get("descricao", "")
@@ -125,16 +198,16 @@ def analisar_compatibilidade(
         else:
             missing.append(kw)
 
-    # Bônus se o termo principal buscado está no título da vaga
     termo_no_titulo = normalizar(termo_busca) in normalizar(titulo) if termo_busca else False
 
     total_kw = len(keywords_vaga)
     proporcao = len(matched) / max(total_kw, 1)
 
-    # Cálculo ponderado estilo ATS (base 45% se o cargo bate com a busca + até 53% pelas keywords)
     base_score = 52 if termo_no_titulo else 38
     raw_score = int(round(base_score + (proporcao * 46)))
     score = max(35, min(98, raw_score))
+    hr_score = calcular_hr_score(curriculo_json)
+    evidencias = encontrar_evidencias_curriculo(curriculo_json, matched)
 
     if score >= 82:
         tier = "Excelente"
@@ -149,7 +222,6 @@ def analisar_compatibilidade(
         tier = "Baixo"
         emoji_tier = "🔴"
 
-    # Dica prática de adaptação (Tailoring Action)
     if missing:
         top_missing = ", ".join(missing[:3])
         acao = f"Inclua no currículo experiências ou termos como: {top_missing}."
@@ -158,10 +230,12 @@ def analisar_compatibilidade(
 
     return {
         "match_score": score,
+        "hr_score": hr_score,
         "match_tier": tier,
         "emoji_tier": emoji_tier,
         "matched_keywords": matched[:6],
         "missing_keywords": missing[:5],
+        "evidencias": evidencias,
         "tailoring_action": acao,
         "tem_curriculo_completo": bool(curriculo_json)
     }

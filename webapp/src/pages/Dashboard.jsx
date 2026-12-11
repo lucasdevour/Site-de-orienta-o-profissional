@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Save, Target, FileText, Sparkles, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
-
-const API_URL = 'https://site-de-orienta-o-profissional-1.onrender.com/api';
+import { authFetch, getUserEmail } from '../services/apiClient';
 
 const INICIAL_DATA = {
   nome: '', idade: '', nacionalidade: 'Brasileiro(a)', estado_civil: 'Solteiro(a)',
@@ -57,20 +56,20 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [formData, setFormData] = useState(() => ({
     ...INICIAL_DATA,
-    email: localStorage.getItem('userEmail') || ''
+    email: getUserEmail()
   }));
   const [salvando, setSalvando] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     const carregarDados = async () => {
-      const email = localStorage.getItem('userEmail');
+      const email = getUserEmail();
       if (!email) {
         setIsLoaded(true);
         return;
       }
       try {
-        const response = await fetch(`${API_URL}/curriculo/${email}`);
+        const response = await authFetch(`/curriculo/${encodeURIComponent(email)}`);
         if (response.ok) {
           const data = await response.json();
           if (Object.keys(data).length > 0) {
@@ -90,9 +89,8 @@ export default function Dashboard() {
     try {
       if (!formData.email) return;
       setSalvando(true);
-      await fetch(`${API_URL}/curriculo`, {
+      await authFetch('/curriculo', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData)
       });
       setTimeout(() => setSalvando(false), 700);

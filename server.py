@@ -2,34 +2,73 @@ import os
 import sqlite3
 import bcrypt
 import json
-from fastapi import FastAPI, HTTPException, Depends, Request
+from typing import Optional
+from fastapi import FastAPI, HTTPException, Depends, Request, Header, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import database
 from scraper import buscar_vagas_por_parametros
 from job_matcher import analisar_compatibilidade
+from security_ai import (
+    criar_token_jwt,
+    verificar_token_jwt,
+    verificar_rate_limit,
+    sanitizar_texto_ia,
+    chamar_llm_seguro,
+    auditar_fatos_curriculo,
+    extrair_texto_pdf_bytes,
+    estruturar_curriculo_de_texto,
+)
 
-app = FastAPI(title="Monitor de Vagas & Career Suite API")
+app = FastAPI(title="Carreira IA — Monitor de Vagas & Career Suite API")
 
 # Inicia o banco de dados e garante que as tabelas existem
 database.init_db()
 
-# Configurando CORS para permitir o Frontend acessar a API
+# CORS restrito aos domínios oficiais (Vercel + desenvolvimento local)
+DEFAULT_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "https://site-de-orienta-o-profissional.vercel.app",
+]
+extra_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=DEFAULT_ORIGINS + extra_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 DB_NAME = "monitor_vagas.db"
 SUITE_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webapp", "public", "suite.html")
+MAX_PDF_BYTES = 5 * 1024 * 1024  # 5 MB
+
 
 class UserLogin(BaseModel):
     email: str
     senha: str
+
+
+class CandidaturaCreate(BaseModel):
+    titulo: str
+    empresa: str = ""
+    cidade: str = ""
+    plataforma: str = ""
+    link: str = ""
+    match_score: int = 0
+    status: str = "salva"
+    notas: str = ""
+
+
+class CandidaturaUpdate(BaseModel):
+    status: Optional[str] = None
+    notas: Optional[str] = None
+
 
 def get_db():
     conn = sqlite3.connect(DB_NAME)
@@ -39,9 +78,27 @@ def get_db():
     finally:
         conn.close()
 
+
+def get_current_user(authorization: Optional[str] = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Sessão expirada ou não autenticada. Faça login novamente.")
+    token = authorization.split(" ", 1)[1].strip()
+    email = verificar_token_jwt(token)
+    if not email:
+        raise HTTPException(status_code=401, detail="Token inválido ou expirado. Faça login novamente.")
+    return email
+
+
+def get_optional_user(authorization: Optional[str] = Header(default=None)) -> Optional[str]:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    return verificar_token_jwt(authorization.split(" ", 1)[1].strip())
+
+
 @app.get("/")
 def root():
-    return {"message": "SaaS Career Engine Backend Running (Web-Only)!", "suite_url": "/suite"}
+    return {"message": "Carreira IA SaaS Engine Running (Secured)!", "suite_url": "/suite"}
+
 
 @app.get("/suite")
 def serve_career_suite():
@@ -49,77 +106,139 @@ def serve_career_suite():
         return FileResponse(SUITE_HTML_PATH, media_type="text/html")
     raise HTTPException(status_code=404, detail="Dashboard index.html não encontrado.")
 
+
 # Cadastro
 @app.post("/api/cadastro")
-def cadastrar(user: UserLogin, db: sqlite3.Connection = Depends(get_db)):
+def cadastrar(user: UserLogin, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if not verificar_rate_limit(ip, "cadastro", max_req=10, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas tentativas de cadastro. Aguarde alguns minutos.")
+
+    email_limpo = user.email.strip().lower()
+    if "@" not in email_limpo or len(user.senha) < 4:
+        raise HTTPException(status_code=400, detail="Informe um e-mail válido e senha com pelo menos 4 caracteres.")
+
     cursor = db.cursor()
-    cursor.execute("SELECT email FROM usuarios_web WHERE email = ?", (user.email,))
+    cursor.execute("SELECT email FROM usuarios_web WHERE email = ?", (email_limpo,))
     if cursor.fetchone():
         raise HTTPException(status_code=400, detail="E-mail já cadastrado.")
-        
-    hashed_password = bcrypt.hashpw(user.senha.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-    cursor.execute("INSERT INTO usuarios_web (email, senha) VALUES (?, ?)", (user.email, hashed_password))
+
+    hashed_password = bcrypt.hashpw(user.senha.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    cursor.execute("INSERT INTO usuarios_web (email, senha) VALUES (?, ?)", (email_limpo, hashed_password))
     db.commit()
     return {"message": "Cadastro realizado com sucesso!"}
 
-# Login
+
+# Login com emissão de JWT
 @app.post("/api/login")
-def login(user: UserLogin, db: sqlite3.Connection = Depends(get_db)):
+def login(user: UserLogin, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if not verificar_rate_limit(ip, "login", max_req=20, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas tentativas de login. Aguarde alguns minutos.")
+
+    email_limpo = user.email.strip().lower()
     cursor = db.cursor()
-    cursor.execute("SELECT * FROM usuarios_web WHERE email = ?", (user.email,))
+    cursor.execute("SELECT * FROM usuarios_web WHERE email = ?", (email_limpo,))
     row = cursor.fetchone()
-    
+
     if not row:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.")
-        
+
     try:
-        if not bcrypt.checkpw(user.senha.encode('utf-8'), row['senha'].encode('utf-8')):
+        if not bcrypt.checkpw(user.senha.encode("utf-8"), row["senha"].encode("utf-8")):
             raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.")
     except ValueError:
         raise HTTPException(status_code=401, detail="Conta desatualizada. Crie um novo cadastro.")
-    
-    return {"message": "Login bem-sucedido!", "email": row['email']}
 
-# Salvar Currículo (Recebe um Dicionário livre)
+    token = criar_token_jwt(row["email"])
+    return {"message": "Login bem-sucedido!", "email": row["email"], "token": token}
+
+
+# Salvar Currículo (Protegido por JWT — usa o e-mail do token)
 @app.post("/api/curriculo")
-async def salvar_curriculo(request: Request, db: sqlite3.Connection = Depends(get_db)):
+async def salvar_curriculo(
+    request: Request,
+    current_email: str = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db)
+):
     data = await request.json()
-    email = data.get("email")
-    if not email:
-        raise HTTPException(status_code=400, detail="E-mail não fornecido.")
+    data["email"] = current_email
 
     cursor = db.cursor()
-    cursor.execute("SELECT id FROM curriculos WHERE email = ?", (email,))
+    cursor.execute("SELECT id FROM curriculos WHERE email = ?", (current_email,))
     row = cursor.fetchone()
-    
+
     dados_json = json.dumps(data)
-    
     if row:
-        cursor.execute("UPDATE curriculos SET dados_json = ? WHERE email = ?", (dados_json, email))
+        cursor.execute("UPDATE curriculos SET dados_json = ?, data_atualizacao = CURRENT_TIMESTAMP WHERE email = ?", (dados_json, current_email))
     else:
-        cursor.execute("INSERT INTO curriculos (email, dados_json) VALUES (?, ?)", (email, dados_json))
-        
-    db.commit()
-    return {"message": "Currículo salvo com sucesso em JSON!"}
+        cursor.execute("INSERT INTO curriculos (email, dados_json) VALUES (?, ?)", (current_email, dados_json))
 
-# Carregar Currículo
+    db.commit()
+    return {"message": "Currículo salvo com sucesso!"}
+
+
+# Carregar Currículo (Protegido por JWT — impede leitura de terceiros)
 @app.get("/api/curriculo/{email}")
-def carregar_curriculo(email: str, db: sqlite3.Connection = Depends(get_db)):
+def carregar_curriculo(
+    email: str,
+    current_email: str = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    if email.strip().lower() != current_email.lower():
+        raise HTTPException(status_code=403, detail="Acesso negado ao currículo de outro usuário.")
+
     cursor = db.cursor()
-    cursor.execute("SELECT dados_json FROM curriculos WHERE email = ?", (email,))
+    cursor.execute("SELECT dados_json FROM curriculos WHERE email = ? ORDER BY data_atualizacao DESC LIMIT 1", (current_email,))
     row = cursor.fetchone()
-    
     if not row:
         return {}
-    
-    return json.loads(row['dados_json'])
+    return json.loads(row["dados_json"])
 
-# Buscar Preferências de Busca de Vagas (Estado, Cidade, Termos)
+
+# Importar Currículo PDF -> JSON estruturado (Inspirado em resumebuilderparser / Ai-Resume-Analyzer)
+@app.post("/api/importar-curriculo-pdf")
+async def importar_curriculo_pdf(
+    file: UploadFile = File(...),
+    current_email: str = Depends(get_current_user)
+):
+    if not verificar_rate_limit(current_email, "importar_pdf", max_req=10, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Limite de importações atingido. Aguarde alguns minutos.")
+
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Envie um arquivo no formato .PDF.")
+
+    pdf_bytes = await file.read()
+    if len(pdf_bytes) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=400, detail="O arquivo PDF deve ter no máximo 5 MB.")
+
+    try:
+        texto_extraido = extrair_texto_pdf_bytes(pdf_bytes)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Não foi possível ler o texto deste PDF. Verifique se não é uma imagem escaneada.")
+
+    if not texto_extraido or len(texto_extraido) < 30:
+        raise HTTPException(status_code=400, detail="O PDF parece estar vazio ou escaneado como imagem.")
+
+    dados_estruturados = estruturar_curriculo_de_texto(texto_extraido)
+    dados_estruturados["email"] = dados_estruturados.get("email") or current_email
+    return {"dados": dados_estruturados, "caracteres_lidos": len(texto_extraido)}
+
+
+# Preferências de Busca
 @app.get("/api/preferencias/{email}")
 @app.get("/api/bot-config/{email}")
-def get_preferencias(email: str, db: sqlite3.Connection = Depends(get_db)):
+def get_preferencias(
+    email: str,
+    current_email: str = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    if email.strip().lower() != current_email.lower():
+        raise HTTPException(status_code=403, detail="Acesso negado.")
     cursor = db.cursor()
-    cursor.execute("SELECT estado, cidade, termos FROM usuarios_web WHERE email = ?", (email,))
+    cursor.execute("SELECT estado, cidade, termos FROM usuarios_web WHERE email = ?", (current_email,))
     row = cursor.fetchone()
     if not row:
         return {"estado": "", "cidade": "", "termos": ""}
@@ -129,38 +248,43 @@ def get_preferencias(email: str, db: sqlite3.Connection = Depends(get_db)):
         "termos": row["termos"] or ""
     }
 
-# Salvar Preferências de Busca de Vagas
+
 @app.post("/api/preferencias")
 @app.post("/api/bot-config")
-async def save_preferencias(request: Request, db: sqlite3.Connection = Depends(get_db)):
+async def save_preferencias(
+    request: Request,
+    current_email: str = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db)
+):
     data = await request.json()
-    email = data.get("email")
-    if not email:
-        raise HTTPException(status_code=400, detail="E-mail não fornecido.")
     cursor = db.cursor()
     cursor.execute(
         "UPDATE usuarios_web SET estado = ?, cidade = ?, termos = ? WHERE email = ?",
-        (data.get("estado", ""), data.get("cidade", ""), data.get("termos", ""), email)
+        (data.get("estado", ""), data.get("cidade", ""), data.get("termos", ""), current_email)
     )
     db.commit()
     return {"message": "Preferências de busca salvas com sucesso!"}
 
-# Etapa 1: Buscar Vagas ao Vivo + Ranking Automático com Job Matcher ATS Score
+
+# Buscar Vagas ao Vivo + Job Matcher (ATS + HR + Evidências) + RecruitXray
 @app.post("/api/buscar-vagas")
-async def api_buscar_vagas(request: Request, db: sqlite3.Connection = Depends(get_db)):
+async def api_buscar_vagas(
+    request: Request,
+    current_email: str = Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db)
+):
     data = await request.json()
-    email = data.get("email")
     estado = data.get("estado", "SC")
     cidade = data.get("cidade", "Itajaí")
     termos_raw = data.get("termos", "")
     curriculo_json = data.get("curriculo")
 
-    if email and not curriculo_json:
-        curriculo_json = database.get_curriculo_by_email(email)
+    if not curriculo_json:
+        curriculo_json = database.get_curriculo_by_email(current_email)
 
-    if email and not termos_raw:
+    if not termos_raw:
         cursor = db.cursor()
-        cursor.execute("SELECT estado, cidade, termos FROM usuarios_web WHERE email = ?", (email,))
+        cursor.execute("SELECT estado, cidade, termos FROM usuarios_web WHERE email = ?", (current_email,))
         row = cursor.fetchone()
         if row:
             estado = estado or row["estado"] or "SC"
@@ -190,7 +314,6 @@ async def api_buscar_vagas(request: Request, db: sqlite3.Connection = Depends(ge
             "recruitxray": xray_info
         })
 
-    # Ordena priorizando menor risco de golpe e maior compatibilidade ATS
     vagas_enriquecidas.sort(
         key=lambda v: (v["recruitxray"]["risk_category"] == "HIGH", -v["match"]["match_score"])
     )
@@ -200,16 +323,16 @@ async def api_buscar_vagas(request: Request, db: sqlite3.Connection = Depends(ge
         "vagas": vagas_enriquecidas
     }
 
-# Etapa 1: Analisar Compatibilidade ATS (Job Matcher) entre Currículo e Vaga específica
+
+# Analisar Compatibilidade ATS (Job Matcher)
 @app.post("/api/match-vaga")
-async def match_vaga(request: Request):
+async def match_vaga(request: Request, current_email: Optional[str] = Depends(get_optional_user)):
     data = await request.json()
-    email = data.get("email")
     curriculo_json = data.get("curriculo")
     termos = data.get("termos", "")
 
-    if not curriculo_json and email:
-        curriculo_json = database.get_curriculo_by_email(email)
+    if not curriculo_json and current_email:
+        curriculo_json = database.get_curriculo_by_email(current_email)
 
     vaga = {
         "titulo": data.get("titulo", ""),
@@ -219,17 +342,191 @@ async def match_vaga(request: Request):
     }
     return analisar_compatibilidade(vaga, curriculo_json=curriculo_json, termos_usuario=termos)
 
-# Etapa 2: Kit de Candidatura (Injobman: Currículo ATS + Carta) e Coaching (HireMe: Entrevista 80/20 + Salário)
+
+# Proxy Seguro de IA: Análise e Otimização de Currículo
+@app.post("/api/ia/otimizar-curriculo")
+async def ia_otimizar_curriculo(request: Request, current_email: str = Depends(get_current_user)):
+    if not verificar_rate_limit(current_email, "ia_otimizar", max_req=15, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas requisições de IA. Aguarde alguns minutos.")
+
+    data = await request.json()
+    dados_cv = data.get("dadosCurriculo") or database.get_curriculo_by_email(current_email) or {}
+    desc_vaga = sanitizar_texto_ia(data.get("descricaoVaga", ""), max_chars=5000)
+    if not desc_vaga:
+        raise HTTPException(status_code=400, detail="Descrição da vaga é obrigatória.")
+
+    prompt = f"""Você é um especialista brasileiro em recrutamento e sistemas ATS (Gupy, Sólides, Vagas.com.br).
+Analise o currículo do candidato e a descrição da vaga (delimitada por ###).
+
+DADOS DO CANDIDATO:
+Momento: {sanitizar_texto_ia(dados_cv.get('situacao') or dados_cv.get('momento') or '', 200)}
+Objetivo: {sanitizar_texto_ia(dados_cv.get('objetivo') or dados_cv.get('resumo') or '', 500)}
+Experiências: {sanitizar_texto_ia(dados_cv.get('experiencias') or f"{dados_cv.get('cargo1', '')}: {dados_cv.get('funcoes1', '')} | {dados_cv.get('cargo2', '')}: {dados_cv.get('funcoes2', '')}", 2000)}
+Cursos/Extras: {sanitizar_texto_ia(f"{dados_cv.get('cursos', '')} {dados_cv.get('adicionais', '')}", 800)}
+
+### DESCRIÇÃO DA VAGA ###
+{desc_vaga}
+### FIM DA VAGA ###
+
+Sua tarefa:
+1. Calcule uma estimativa de Match ATS (0 a 100%).
+2. Liste as palavras-chave que o candidato JÁ TEM.
+3. Liste as palavras-chave que FALTAM no currículo para passar na triagem da Gupy/Sólides.
+4. Dê um passo a passo prático e honesto (sem inventar experiências) do que alterar hoje."""
+
+    conteudo = chamar_llm_seguro(
+        "Você é um especialista brasileiro em currículos ATS, Gupy e Sólides.",
+        prompt,
+        temperature=0.3
+    )
+    if conteudo:
+        return {"resultado": conteudo, "fonte": "llm_server"}
+
+    # Fallback determinístico local caso DEEPSEEK_API_KEY não esteja configurada no ambiente
+    match_res = analisar_compatibilidade({"titulo": "Vaga", "descricao": desc_vaga}, curriculo_json=dados_cv)
+    texto_fallback = (
+        f"Match ATS Estimado: {match_res['match_score']}% (Legibilidade RH: {match_res['hr_score']}%)\n\n"
+        f"✅ Palavras-chave encontradas: {', '.join(match_res['matched_keywords']) or 'Nenhuma direta'}\n"
+        f"⚠️ Palavras-chave faltantes: {', '.join(match_res['missing_keywords']) or 'Cobertura completa'}\n\n"
+        f"🎯 Ação recomendada: {match_res['tailoring_action']}"
+    )
+    return {"resultado": texto_fallback, "fonte": "ats_engine"}
+
+
+# Proxy Seguro de IA + Anti-Alucinação: Gerar Currículo Sob Medida (Injobman + HireMe + Career-Ops)
+@app.post("/api/ia/gerar-sob-medida")
+async def ia_gerar_sob_medida(request: Request, current_email: str = Depends(get_current_user)):
+    if not verificar_rate_limit(current_email, "ia_sob_medida", max_req=15, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas requisições de IA. Aguarde alguns minutos.")
+
+    from career_coach import gerar_kit_candidatura
+
+    data = await request.json()
+    form_data = data.get("curriculo") or database.get_curriculo_by_email(current_email) or {}
+    vaga_obj = data.get("vaga") or {}
+
+    titulo_vaga = sanitizar_texto_ia(vaga_obj.get("titulo") or "Vaga Alvo", 150)
+    empresa_vaga = sanitizar_texto_ia(vaga_obj.get("empresa") or "Empresa Contratante", 150)
+    cidade_vaga = sanitizar_texto_ia(vaga_obj.get("cidade") or form_data.get("cidade") or "Brasil", 100)
+    desc_vaga = sanitizar_texto_ia(vaga_obj.get("descricao") or titulo_vaga, 4500)
+
+    prompt = f"""Você é o motor integrado Injobman + HireMe + Job Matcher adaptado para o Brasil (Gupy, Sólides, Vagas.com, CLT/PJ).
+REGRAS ANTI-ALUCINAÇÃO:
+- NUNCA invente empresas, diplomas ou cargos falsos.
+- Reescreva apenas o objetivo, resumo, habilidades e funções reais do candidato com foco nos requisitos da vaga.
+- Evite clichês vazios de IA (ex: "apaixonado por desafios", "sinergia").
+
+CURRÍCULO ATUAL DO CANDIDATO:
+Nome: {sanitizar_texto_ia(form_data.get('nome') or 'Candidato', 120)}
+Objetivo atual: {sanitizar_texto_ia(form_data.get('objetivo') or '', 300)}
+Resumo atual: {sanitizar_texto_ia(form_data.get('resumo') or '', 600)}
+Habilidades: {sanitizar_texto_ia(form_data.get('habilidades') or '', 500)}
+Formação: {sanitizar_texto_ia(form_data.get('formacao') or '', 500)}
+Experiência 1: Cargo "{sanitizar_texto_ia(form_data.get('cargo1') or '', 120)}" na empresa "{sanitizar_texto_ia(form_data.get('empresa1') or '', 120)}" - Funções: {sanitizar_texto_ia(form_data.get('funcoes1') or '', 1000)}
+Experiência 2: Cargo "{sanitizar_texto_ia(form_data.get('cargo2') or '', 120)}" na empresa "{sanitizar_texto_ia(form_data.get('empresa2') or '', 120)}" - Funções: {sanitizar_texto_ia(form_data.get('funcoes2') or '', 1000)}
+Cursos: {sanitizar_texto_ia(form_data.get('cursos') or '', 500)}
+
+### VAGA ESCOLHIDA ###
+Cargo: {titulo_vaga}
+Empresa: {empresa_vaga}
+Cidade: {cidade_vaga}
+Descrição/Requisitos: {desc_vaga}
+### FIM DA VAGA ###
+
+Retorne APENAS um JSON válido (sem markdown ```json) com esta estrutura exata:
+{{
+  "match_atual": 65,
+  "match_pos_otimizacao": 94,
+  "pontos_fortes": ["habilidade 1", "habilidade 2"],
+  "gaps_faltantes": ["termo faltante 1", "termo faltante 2"],
+  "o_que_fazer_para_match": ["Ação 1", "Ação 2", "Ação 3"],
+  "curriculo_otimizado": {{
+    "objetivo": "Novo objetivo focado em {titulo_vaga}",
+    "resumo": "Novo resumo profissional ATS de 3-4 linhas",
+    "habilidades": "Lista de habilidades alinhadas separadas por vírgula",
+    "funcoes1": "Linha 1 reescrita\\nLinha 2 focada em resultado",
+    "funcoes2": "Linha 1 otimizada\\nLinha 2 otimizada",
+    "adicionais": "Diferenciais para o ATS"
+  }},
+  "carta_apresentacao": "Texto completo da carta para recrutador",
+  "perguntas_entrevista": [
+    {{"pergunta": "Pergunta 1", "resposta_star": "Roteiro STAR"}},
+    {{"pergunta": "Pergunta 2", "resposta_star": "Roteiro STAR"}}
+  ],
+  "script_pretensao_salarial": "Script CLT/PJ para negociação"
+}}"""
+
+    conteudo = chamar_llm_seguro(
+        "Responda apenas com JSON válido em português do Brasil.",
+        prompt,
+        temperature=0.3
+    )
+
+    if conteudo:
+        try:
+            limpo = conteudo.replace("```json", "").replace("```", "").strip()
+            resultado = json.loads(limpo)
+            cv_opt = resultado.get("curriculo_otimizado") or {}
+            auditoria = auditar_fatos_curriculo(form_data, cv_opt)
+            resultado["verificacao_fatos"] = auditoria
+            return resultado
+        except Exception as e:
+            print(f"Erro ao parsear JSON LLM: {e}")
+
+    # Fallback para motor Python local
+    kit = gerar_kit_candidatura(
+        {
+            "titulo": titulo_vaga,
+            "empresa": empresa_vaga,
+            "cidade": cidade_vaga,
+            "descricao": desc_vaga,
+        },
+        curriculo_json=form_data,
+        termos_usuario=form_data.get("objetivo") or titulo_vaga,
+    )
+    cv_opt_fallback = {
+        "objetivo": titulo_vaga,
+        "resumo": kit["injobman"]["resumo_ats"],
+        "habilidades": ", ".join((kit["match"]["matched_keywords"] + kit["match"]["missing_keywords"])[:8]),
+        "funcoes1": "\n".join(kit["injobman"]["bullets_curriculo"]).replace("• ", ""),
+        "funcoes2": form_data.get("funcoes2") or "",
+        "adicionais": form_data.get("adicionais") or "",
+    }
+    auditoria = auditar_fatos_curriculo(form_data, cv_opt_fallback)
+    return {
+        "match_atual": kit["match"]["match_score"],
+        "match_pos_otimizacao": min(98, kit["match"]["match_score"] + 20),
+        "pontos_fortes": kit["match"]["matched_keywords"] or [titulo_vaga],
+        "gaps_faltantes": kit["match"]["missing_keywords"],
+        "o_que_fazer_para_match": [
+            kit["match"]["tailoring_action"],
+            f"Destaque resultados práticos e sistemas utilizados na função de {titulo_vaga}.",
+            f"Ajuste o título do Objetivo Profissional para \"{titulo_vaga}\" antes de enviar."
+        ],
+        "curriculo_otimizado": cv_opt_fallback,
+        "carta_apresentacao": kit["injobman"]["carta_apresentacao"],
+        "perguntas_entrevista": [
+            {"pergunta": p["pergunta"], "resposta_star": p["como_responder_star"]}
+            for p in kit["hireme"]["perguntas_80_20"]
+        ],
+        "script_pretensao_salarial": (
+            f"{kit['hireme']['scripts_negociacao']['pretensao_inicial']}\n\n"
+            f"Contraproposta:\n{kit['hireme']['scripts_negociacao']['contraproposta']}"
+        ),
+        "verificacao_fatos": auditoria,
+    }
+
+
+# Rota legada mantida para compatibilidade
 @app.post("/api/preparar-candidatura")
-async def preparar_candidatura(request: Request):
+async def preparar_candidatura(request: Request, current_email: Optional[str] = Depends(get_optional_user)):
     from career_coach import gerar_kit_candidatura
     data = await request.json()
-    email = data.get("email")
     curriculo_json = data.get("curriculo")
     termos = data.get("termos", "")
 
-    if not curriculo_json and email:
-        curriculo_json = database.get_curriculo_by_email(email)
+    if not curriculo_json and current_email:
+        curriculo_json = database.get_curriculo_by_email(current_email)
 
     vaga = {
         "titulo": data.get("titulo", "Profissional"),
@@ -241,7 +538,8 @@ async def preparar_candidatura(request: Request):
     }
     return gerar_kit_candidatura(vaga, curriculo_json=curriculo_json, termos_usuario=termos)
 
-# Etapa 3: Auditoria Forense de Vaga / Recrutador (RecruitXray)
+
+# Auditoria Forense de Vaga / Recrutador (RecruitXray)
 @app.post("/api/auditar-vaga")
 async def auditar_vaga(request: Request):
     from recruitxray import auditar_vaga_recruitxray
@@ -255,8 +553,35 @@ async def auditar_vaga(request: Request):
     }
     return auditar_vaga_recruitxray(vaga)
 
+
+# Kanban de Candidaturas (Inspirado em jobsync / OfferCome)
+@app.get("/api/candidaturas")
+def get_candidaturas(current_email: str = Depends(get_current_user)):
+    return {"candidaturas": database.listar_candidaturas(current_email)}
+
+
+@app.post("/api/candidaturas")
+def post_candidatura(body: CandidaturaCreate, current_email: str = Depends(get_current_user)):
+    item = database.criar_candidatura(current_email, body.model_dump())
+    return {"candidatura": item}
+
+
+@app.patch("/api/candidaturas/{cand_id}")
+def patch_candidatura(cand_id: int, body: CandidaturaUpdate, current_email: str = Depends(get_current_user)):
+    item = database.atualizar_candidatura(current_email, cand_id, status=body.status, notas=body.notas)
+    if not item:
+        raise HTTPException(status_code=404, detail="Candidatura não encontrada.")
+    return {"candidatura": item}
+
+
+@app.delete("/api/candidaturas/{cand_id}")
+def delete_candidatura(cand_id: int, current_email: str = Depends(get_current_user)):
+    ok = database.deletar_candidatura(current_email, cand_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Candidatura não encontrada.")
+    return {"message": "Candidatura removida."}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
-
-

@@ -1,13 +1,14 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { LogOut, FileText, Target, LayoutDashboard, Sparkles } from 'lucide-react';
+import { LogOut, FileText, Target, LayoutDashboard, Sparkles, Kanban } from 'lucide-react';
+import { clearAuthSession, getUserEmail } from '../services/apiClient';
 
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const email = localStorage.getItem('userEmail') || '';
+  const email = getUserEmail();
 
   const handleLogout = () => {
-    localStorage.removeItem('userEmail');
+    clearAuthSession();
     navigate('/login');
   };
 
@@ -79,6 +80,14 @@ export default function Layout() {
         >
           <Target size={20} />
           <span>Vagas & Match</span>
+        </button>
+
+        <button
+          className={`dock-item ${isActive('/app/candidaturas')}`}
+          onClick={() => navigate('/app/candidaturas')}
+        >
+          <Kanban size={20} />
+          <span>Candidaturas</span>
         </button>
 
         <div style={{ flex: 1 }} className="spacer-desktop"></div>

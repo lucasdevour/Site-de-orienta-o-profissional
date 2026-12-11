@@ -6,3 +6,5 @@ beautifulsoup4
 requests
 gspread
 reportlab
+pypdf
+python-multipart

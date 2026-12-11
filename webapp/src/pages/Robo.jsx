@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react';
 import {
   Loader2, Search, Sparkles, ExternalLink, Copy, CheckCircle2,
-  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic
+  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus
 } from 'lucide-react';
 import { gerarCurriculoSobMedidaIA } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
-
-const API_URL = 'https://site-de-orienta-o-profissional-1.onrender.com/api';
+import { authFetch, getUserEmail } from '../services/apiClient';
 
 const AREAS_BRASIL = [
   'Assistente Administrativo', 'Recursos Humanos', 'Recepcionista',
@@ -55,8 +54,9 @@ export default function Robo() {
   const [abaEstudio, setAbaEstudio] = useState('curriculo'); // 'curriculo' | 'gaps' | 'entrevista'
   const [copiadoMsg, setCopiadoMsg] = useState('');
   const [salvandoBase, setSalvandoBase] = useState(false);
+  const [salvasMap, setSalvasMap] = useState({});
 
-  const email = localStorage.getItem('userEmail');
+  const email = getUserEmail();
 
   // Carrega o currículo do candidato e inicia busca baseada no perfil
   useEffect(() => {
@@ -67,8 +67,8 @@ export default function Robo() {
       }
       try {
         const [resCurr, resPref] = await Promise.all([
-          fetch(`${API_URL}/curriculo/${email}`),
-          fetch(`${API_URL}/preferencias/${email}`)
+          authFetch(`/curriculo/${encodeURIComponent(email)}`),
+          authFetch(`/preferencias/${encodeURIComponent(email)}`)
         ]);
 
         let currData = {};
@@ -114,9 +114,8 @@ export default function Robo() {
   const executarBusca = async (config, curr = curriculoBase) => {
     setSearching(true);
     try {
-      const res = await fetch(`${API_URL}/buscar-vagas`, {
+      const res = await authFetch('/buscar-vagas', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email,
           estado: config.estado,
@@ -133,6 +132,29 @@ export default function Robo() {
       console.error('Erro na busca de vagas:', e);
     } finally {
       setSearching(false);
+    }
+  };
+
+  const salvarNoKanban = async (vaga, idx) => {
+    try {
+      const res = await authFetch('/candidaturas', {
+        method: 'POST',
+        body: JSON.stringify({
+          titulo: vaga.titulo || 'Vaga',
+          empresa: vaga.empresa || 'Empresa',
+          cidade: vaga.cidade || '',
+          plataforma: vaga.plataforma || '',
+          link: vaga.link || '',
+          match_score: vaga.match?.match_score || 0,
+          status: 'salva',
+          notas: ''
+        })
+      });
+      if (res.ok) {
+        setSalvasMap((prev) => ({ ...prev, [idx]: true }));
+      }
+    } catch (e) {
+      console.error('Erro ao salvar no Kanban:', e);
     }
   };
 
@@ -178,6 +200,8 @@ export default function Robo() {
         nome: curriculoBase.nome || 'Candidato(a)',
         email: curriculoBase.email || email || '',
         objetivo: resIA.curriculo_otimizado?.objetivo || vaga.titulo || curriculoBase.objetivo,
+        resumo: resIA.curriculo_otimizado?.resumo || curriculoBase.resumo || '',
+        habilidades: resIA.curriculo_otimizado?.habilidades || curriculoBase.habilidades || '',
         empresa1: curriculoBase.empresa1 || 'Experiência Profissional',
         cargo1: curriculoBase.cargo1 || vaga.titulo,
         periodo1: curriculoBase.periodo1 || 'Recente',
@@ -196,9 +220,8 @@ export default function Robo() {
     if (!curriculoAdaptado || !email) return;
     setSalvandoBase(true);
     try {
-      await fetch(`${API_URL}/curriculo`, {
+      await authFetch('/curriculo', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...curriculoAdaptado, email })
       });
       setCurriculoBase(curriculoAdaptado);
@@ -544,8 +567,13 @@ export default function Robo() {
 
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className={`badge ${score >= 78 ? 'badge-green' : score >= 55 ? 'badge-blue' : 'badge-amber'}`} style={{ fontSize: '0.88rem', padding: '6px 14px' }}>
-                        🎯 Match Atual: {score}% ({match.match_tier})
+                        🎯 Match ATS: {score}% ({match.match_tier})
                       </span>
+                      {typeof match.hr_score === 'number' && (
+                        <span className="badge badge-purple" style={{ fontSize: '0.82rem', padding: '6px 12px' }}>
+                          👤 Nota RH: {match.hr_score}%
+                        </span>
+                      )}
                       <span className={`badge ${xray.risk_score > 60 ? 'badge-rose' : 'badge-green'}`}>
                         <ShieldCheck size={14} /> {xray.badge_label}
                       </span>
@@ -570,7 +598,7 @@ export default function Robo() {
                   )}
 
                   {/* Raio-X Rápido: O que você tem vs O que falta para ser um Match */}
-                  <div className="grid-2" style={{ background: 'rgba(7, 11, 20, 0.55)', padding: '0.9rem 1rem', borderRadius: '10px', marginBottom: '1rem', gap: '0.75rem' }}>
+                  <div className="grid-2" style={{ background: 'rgba(7, 11, 20, 0.55)', padding: '0.9rem 1rem', borderRadius: '10px', marginBottom: '0.85rem', gap: '0.75rem' }}>
                     <div>
                       <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', marginBottom: '4px' }}>
                         ✅ Pontos em comum com seu currículo:
@@ -591,6 +619,22 @@ export default function Robo() {
                     </div>
                   </div>
 
+                  {/* Citações Verificáveis do Currículo (sliday/resume-job-matcher) */}
+                  {match.evidencias && match.evidencias.length > 0 && (
+                    <div style={{ background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px', padding: '0.7rem 0.9rem', marginBottom: '1rem' }}>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', marginBottom: '4px' }}>
+                        🔎 Evidências citadas do seu currículo:
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
+                        {match.evidencias.slice(0, 3).map((ev, eIdx) => (
+                          <div key={eIdx}>
+                            <strong style={{ color: '#e2e8f0' }}>{ev.keyword}</strong> → <em>{ev.secao}</em>: &ldquo;{ev.trecho}&rdquo;
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
@@ -598,6 +642,15 @@ export default function Robo() {
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 18px', fontSize: '0.88rem' }}
                     >
                       <Sparkles size={16} /> Adaptar Meu Currículo & Ver Como Dar 100% Match (IA)
+                    </button>
+
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => salvarNoKanban(vaga, idx)}
+                      style={{ padding: '10px 14px', fontSize: '0.85rem', color: salvasMap[idx] ? '#34d399' : undefined, borderColor: salvasMap[idx] ? '#10b981' : undefined }}
+                    >
+                      {salvasMap[idx] ? <><Check size={15} /> Salva no Kanban</> : <><BookmarkPlus size={15} /> Salvar no Kanban</>}
                     </button>
 
                     {vaga.link && (
@@ -705,9 +758,25 @@ export default function Robo() {
             {/* ABA 1: NOVO CURRÍCULO GERADO PELA IA + EXPORTAÇÃO IMEDIATA */}
             {abaEstudio === 'curriculo' && (
               <div className="animate-fade-in">
-                <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '1rem', marginBottom: '1.25rem', fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '1rem', marginBottom: '1rem', fontSize: '0.88rem', color: 'var(--text-primary)' }}>
                   ✨ <strong>Módulo Injobman ativo:</strong> Abaixo está a versão do seu currículo reescrita pela IA especificamente para passar na triagem da vaga de <strong>{vagaSelecionada?.titulo}</strong>. Você pode revisar/editar qualquer texto abaixo e baixar o PDF ou Word na hora!
                 </div>
+
+                {resultadoIA.verificacao_fatos && (
+                  <div style={{
+                    background: resultadoIA.verificacao_fatos.aprovado ? 'rgba(59, 130, 246, 0.08)' : 'rgba(245, 158, 11, 0.12)',
+                    border: resultadoIA.verificacao_fatos.aprovado ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(245, 158, 11, 0.45)',
+                    borderRadius: '10px',
+                    padding: '0.85rem 1rem',
+                    marginBottom: '1.15rem',
+                    fontSize: '0.83rem'
+                  }}>
+                    <strong>🛡️ Verificador Anti-Alucinação (Career-Ops):</strong>{' '}
+                    {resultadoIA.verificacao_fatos.aprovado
+                      ? 'Nenhuma empresa ou métrica inventada detectada. Clichês genéricos de IA filtrados.'
+                      : resultadoIA.verificacao_fatos.alertas.join(' ')}
+                  </div>
+                )}
 
                 <div className="input-group">
                   <label>Objetivo Profissional Otimizado para a Vaga</label>

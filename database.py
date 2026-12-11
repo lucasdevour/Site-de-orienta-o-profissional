@@ -1,6 +1,6 @@
 import sqlite3
 import json
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 DB_NAME = "monitor_vagas.db"
 
@@ -31,6 +31,25 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT,
         dados_json TEXT,
+        data_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(email) REFERENCES usuarios_web(email)
+    )
+    ''')
+
+    # Tabela Kanban de Candidaturas (Inspirado em jobsync / OfferCome)
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS candidaturas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        empresa TEXT DEFAULT '',
+        cidade TEXT DEFAULT '',
+        plataforma TEXT DEFAULT '',
+        link TEXT DEFAULT '',
+        match_score INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'salva',
+        notas TEXT DEFAULT '',
+        data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         data_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(email) REFERENCES usuarios_web(email)
     )
@@ -67,3 +86,117 @@ def get_curriculo_by_email(email: str) -> Optional[Dict[str, Any]]:
         except Exception:
             return None
     return None
+
+def listar_candidaturas(email: str) -> List[Dict[str, Any]]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, email, titulo, empresa, cidade, plataforma, link, match_score, status, notas,
+               data_criacao, data_atualizacao
+        FROM candidaturas
+        WHERE email = ?
+        ORDER BY data_atualizacao DESC, id DESC
+        """,
+        (email,)
+    )
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+def criar_candidatura(email: str, dados: Dict[str, Any]) -> Dict[str, Any]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    link = (dados.get("link") or "").strip()
+    titulo = (dados.get("titulo") or "Vaga").strip()
+    empresa = (dados.get("empresa") or "Empresa").strip()
+
+    # Evita duplicidade pela mesma vaga (link ou titulo+empresa)
+    if link:
+        cursor.execute("SELECT id FROM candidaturas WHERE email = ? AND link = ?", (email, link))
+    else:
+        cursor.execute(
+            "SELECT id FROM candidaturas WHERE email = ? AND titulo = ? AND empresa = ?",
+            (email, titulo, empresa)
+        )
+    existente = cursor.fetchone()
+
+    status = dados.get("status", "salva")
+    if status not in ("salva", "aplicada", "entrevista", "oferta", "arquivada"):
+        status = "salva"
+
+    if existente:
+        cand_id = existente["id"]
+        cursor.execute(
+            """
+            UPDATE candidaturas
+            SET match_score = ?, status = ?, notas = ?, data_atualizacao = CURRENT_TIMESTAMP
+            WHERE id = ? AND email = ?
+            """,
+            (int(dados.get("match_score") or 0), status, dados.get("notas", ""), cand_id, email)
+        )
+    else:
+        cursor.execute(
+            """
+            INSERT INTO candidaturas (email, titulo, empresa, cidade, plataforma, link, match_score, status, notas)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                email,
+                titulo,
+                empresa,
+                dados.get("cidade", ""),
+                dados.get("plataforma", ""),
+                link,
+                int(dados.get("match_score") or 0),
+                status,
+                dados.get("notas", "")
+            )
+        )
+        cand_id = cursor.lastrowid
+
+    conn.commit()
+    cursor.execute("SELECT * FROM candidaturas WHERE id = ?", (cand_id,))
+    item = dict(cursor.fetchone())
+    conn.close()
+    return item
+
+def atualizar_candidatura(email: str, cand_id: int, status: Optional[str] = None, notas: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT * FROM candidaturas WHERE id = ? AND email = ?", (cand_id, email))
+    atual = cursor.fetchone()
+    if not atual:
+        conn.close()
+        return None
+
+    novo_status = status if status in ("salva", "aplicada", "entrevista", "oferta", "arquivada") else atual["status"]
+    novas_notas = notas if notas is not None else atual["notas"]
+
+    cursor.execute(
+        """
+        UPDATE candidaturas
+        SET status = ?, notas = ?, data_atualizacao = CURRENT_TIMESTAMP
+        WHERE id = ? AND email = ?
+        """,
+        (novo_status, novas_notas, cand_id, email)
+    )
+    conn.commit()
+    cursor.execute("SELECT * FROM candidaturas WHERE id = ?", (cand_id,))
+    item = dict(cursor.fetchone())
+    conn.close()
+    return item
+
+def deletar_candidatura(email: str, cand_id: int) -> bool:
+    conn = sqlite3.connect(DB_NAME)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM candidaturas WHERE id = ? AND email = ?", (cand_id, email))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted

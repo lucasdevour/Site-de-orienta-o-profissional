@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Mail, Lock, LogIn, UserPlus, Sparkles, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react';
+import { BACKEND_URL, setAuthSession } from '../services/apiClient';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -15,9 +16,9 @@ export default function Login() {
     setLoading(true);
     setFeedback(null);
 
-    const endpoint = isLogin ? '/api/login' : '/api/cadastro';
+    const endpoint = isLogin ? '/login' : '/cadastro';
     try {
-      const res = await fetch(`https://site-de-orienta-o-profissional-1.onrender.com${endpoint}`, {
+      const res = await fetch(`${BACKEND_URL}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, senha })
@@ -26,7 +27,7 @@ export default function Login() {
 
       if (res.ok) {
         if (isLogin) {
-          localStorage.setItem('userEmail', data.email);
+          setAuthSession(data.email, data.token);
           navigate('/app');
         } else {
           setFeedback({ type: 'success', msg: 'Conta criada com sucesso! Faça seu login abaixo para acessar a plataforma.' });

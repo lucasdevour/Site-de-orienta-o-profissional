@@ -3,13 +3,15 @@ import LandingPage from './pages/LandingPage';
 import Dashboard from './pages/Dashboard';
 import Curriculos from './pages/Curriculos';
 import Robo from './pages/Robo';
+import Candidaturas from './pages/Candidaturas';
 import Login from './pages/Login';
 import Layout from './components/Layout';
+import { getAuthToken, getUserEmail } from './services/apiClient';
 
-// Um componente simples para proteger rotas
 function PrivateRoute({ children }) {
-  const user = localStorage.getItem('userEmail');
-  return user ? children : <Navigate to="/login" />;
+  const user = getUserEmail();
+  const token = getAuthToken();
+  return user && token ? children : <Navigate to="/login" />;
 }
 
 function App() {
@@ -22,6 +24,7 @@ function App() {
           <Route index element={<Dashboard />} />
           <Route path="curriculos" element={<Curriculos />} />
           <Route path="robo" element={<Robo />} />
+          <Route path="candidaturas" element={<Candidaturas />} />
         </Route>
       </Routes>
     </Router>
