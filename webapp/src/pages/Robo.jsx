@@ -531,8 +531,20 @@ export default function Robo() {
                   url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent((buscaConfig.termos || '').split(',')[0].trim())}&location=${encodeURIComponent(`${buscaConfig.cidade || ''} ${buscaConfig.estado || 'Brasil'}`.trim())}`
                 },
                 {
+                  nome: 'Indeed BR',
+                  url: `https://br.indeed.com/jobs?q=${encodeURIComponent((buscaConfig.termos || '').split(',')[0].trim())}&l=${encodeURIComponent(`${buscaConfig.cidade || ''} ${buscaConfig.estado || ''}`.trim())}`
+                },
+                {
+                  nome: 'Catho',
+                  url: `https://www.catho.com.br/vagas/?q=${encodeURIComponent((buscaConfig.termos || '').split(',')[0].trim())}`
+                },
+                {
                   nome: 'InfoJobs',
                   url: `https://www.infojobs.com.br/empregos.aspx?Palabra=${encodeURIComponent((buscaConfig.termos || '').split(',')[0].trim())}`
+                },
+                {
+                  nome: 'Jobbol',
+                  url: `https://www.jobbol.com.br/vagas/?q=${encodeURIComponent((buscaConfig.termos || '').split(',')[0].trim())}`
                 },
                 {
                   nome: 'Glassdoor BR',
