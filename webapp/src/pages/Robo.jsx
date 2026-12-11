@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import {
   Loader2, Search, Sparkles, ExternalLink, Copy, CheckCircle2,
-  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus
+  Target, Compass, FileDown, FileText, ShieldCheck, AlertTriangle, Check, Mic, BookmarkPlus, BookOpen
 } from 'lucide-react';
-import { gerarCurriculoSobMedidaIA, avaliarEntrevistaSTAR } from '../services/aiService';
+import { gerarCurriculoSobMedidaIA, avaliarEntrevistaSTAR, estudarGapIA } from '../services/aiService';
 import { exportToPDF, exportToWord } from '../services/exportService';
 import { authFetch, getUserEmail } from '../services/apiClient';
 
@@ -52,6 +52,11 @@ export default function Robo() {
       return [];
     }
   });
+
+  // Mini-Aula + Quiz por Gap (ai-lms + education-agent-skills)
+  const [gapEstudoAtivo, setGapEstudoAtivo] = useState(null);
+  const [carregandoGap, setCarregandoGap] = useState(false);
+  const [respostasQuiz, setRespostasQuiz] = useState({});
 
   // Modo colar vaga avulsa (Gupy, LinkedIn, WhatsApp)
   const [vagaManual, setVagaManual] = useState({
@@ -308,6 +313,20 @@ export default function Robo() {
     setHistoriasStar(novaLista);
     localStorage.setItem('bancoHistoriasStar', JSON.stringify(novaLista));
     copiarFeedback('História STAR salva no seu Banco Pessoal!');
+  };
+
+  const abrirMiniAulaGap = async (gap) => {
+    setCarregandoGap(true);
+    setGapEstudoAtivo(null);
+    setRespostasQuiz({});
+    try {
+      const res = await estudarGapIA(gap, vagaSelecionada?.titulo || 'Vaga');
+      setGapEstudoAtivo(res);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setCarregandoGap(false);
+    }
   };
 
   if (loading) {
@@ -982,12 +1001,20 @@ export default function Robo() {
 
                   <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '10px', padding: '1.1rem' }}>
                     <h4 style={{ color: '#fbbf24', marginBottom: '0.5rem', fontSize: '0.95rem' }}>
-                      ⚠️ Palavras-Chave que Faltavam no Currículo
+                      ⚠️ Palavras-Chave que Faltavam (Clique para Estudar + Quiz)
                     </h4>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {(resultadoIA.gaps_faltantes || []).length > 0 ? (
                         resultadoIA.gaps_faltantes.map((gap, i) => (
-                          <span key={i} className="badge badge-amber">+ {gap}</span>
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => abrirMiniAulaGap(gap)}
+                            className="badge badge-amber"
+                            style={{ cursor: 'pointer', padding: '5px 11px', boxShadow: 'none' }}
+                          >
+                            <BookOpen size={12} /> Estudar: {gap}
+                          </button>
                         ))
                       ) : (
                         <span className="badge badge-green">Todas as palavras-chave cobertas!</span>
@@ -995,6 +1022,100 @@ export default function Robo() {
                     </div>
                   </div>
                 </div>
+
+                {(carregandoGap || gapEstudoAtivo) && (
+                  <div style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.35)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
+                    {carregandoGap ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#93c5fd', fontSize: '0.9rem' }}>
+                        <Loader2 size={18} className="animate-spin" /> Gerando mini-aula prática e quiz sobre o requisito...
+                      </div>
+                    ) : (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '8px' }}>
+                          <h4 style={{ color: '#60a5fa', fontSize: '1.05rem' }}>
+                            🎓 Mini-Aula Express: {gapEstudoAtivo.gap}
+                          </h4>
+                          <button type="button" className="secondary" onClick={() => setGapEstudoAtivo(null)} style={{ padding: '4px 10px', fontSize: '0.75rem' }}>
+                            Fechar
+                          </button>
+                        </div>
+                        <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.55, marginBottom: '0.85rem' }}>
+                          {gapEstudoAtivo.resumo_rapido}
+                        </p>
+                        <div style={{ marginBottom: '1rem' }}>
+                          <strong style={{ fontSize: '0.82rem', color: '#34d399' }}>Plano de Estudo em 3 Passos:</strong>
+                          <ul style={{ margin: '4px 0 0 18px', fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                            {(gapEstudoAtivo.plano_estudo_passos || []).map((p, idxP) => (
+                              <li key={idxP}>{p}</li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        {gapEstudoAtivo.quiz && gapEstudoAtivo.quiz.length > 0 && (
+                          <div style={{ borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: '0.85rem' }}>
+                            <strong style={{ fontSize: '0.84rem', color: '#c084fc', display: 'block', marginBottom: '0.6rem' }}>
+                              🧠 Teste Rápido (Quiz):
+                            </strong>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                              {gapEstudoAtivo.quiz.map((q, qIdx) => {
+                                const escolhida = respostasQuiz[qIdx];
+                                const respondeu = typeof escolhida === 'number';
+                                return (
+                                  <div key={qIdx} style={{ background: 'rgba(7, 11, 20, 0.65)', padding: '0.85rem', borderRadius: '8px' }}>
+                                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', marginBottom: '0.5rem' }}>
+                                      {qIdx + 1}. {q.pergunta}
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                      {(q.opcoes || []).map((op, opIdx) => {
+                                        const ehCorreta = opIdx === q.correta_idx;
+                                        const selecionada = escolhida === opIdx;
+                                        let bg = 'rgba(255,255,255,0.04)';
+                                        let border = '1px solid var(--border-color)';
+                                        if (respondeu) {
+                                          if (ehCorreta) {
+                                            bg = 'rgba(16,185,129,0.2)';
+                                            border = '1px solid #10b981';
+                                          } else if (selecionada) {
+                                            bg = 'rgba(244,63,94,0.2)';
+                                            border = '1px solid #f43f5e';
+                                          }
+                                        }
+                                        return (
+                                          <button
+                                            key={opIdx}
+                                            type="button"
+                                            onClick={() => setRespostasQuiz((prev) => ({ ...prev, [qIdx]: opIdx }))}
+                                            style={{
+                                              textAlign: 'left',
+                                              justifyContent: 'flex-start',
+                                              padding: '7px 11px',
+                                              fontSize: '0.8rem',
+                                              background: bg,
+                                              border,
+                                              boxShadow: 'none',
+                                              color: 'var(--text-primary)'
+                                            }}
+                                          >
+                                            {op}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    {respondeu && q.explicacao && (
+                                      <div style={{ fontSize: '0.78rem', color: '#34d399', marginTop: '6px' }}>
+                                        💡 {q.explicacao}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div style={{ background: 'rgba(7, 11, 20, 0.65)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem' }}>
                   <h4 style={{ color: '#60a5fa', marginBottom: '0.75rem' }}>

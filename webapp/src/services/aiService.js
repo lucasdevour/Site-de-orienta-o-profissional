@@ -58,3 +58,23 @@ export async function avaliarEntrevistaSTAR(pergunta, resposta, tituloVaga) {
 
   return await response.json();
 }
+
+/**
+ * Gerador de Plano de Estudo + Mini-Aula + Quiz por Gap (ai-lms + education-agent-skills).
+ */
+export async function estudarGapIA(gap, tituloVaga) {
+  const response = await authFetch('/ia/estudar-gap', {
+    method: 'POST',
+    body: JSON.stringify({
+      gap,
+      titulo_vaga: tituloVaga,
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.detail || 'Erro ao gerar mini-aula para este gap.');
+  }
+
+  return await response.json();
+}

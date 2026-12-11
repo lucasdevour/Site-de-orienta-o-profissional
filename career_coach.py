@@ -1,5 +1,27 @@
 from typing import Dict, Any, Optional, List
-from job_matcher import analisar_compatibilidade
+from job_matcher import analisar_compatibilidade, normalizar
+
+# Inspirado em w95/awesome-claude-corporate-skills: métricas e KPIs reais por área corporativa no Brasil
+METRICAS_POR_AREA = {
+    "rh": "SLA de fechamento de vagas, turnover, absenteísmo, eNPS e conformidade trabalhista (eSocial)",
+    "recursos humanos": "SLA de recrutamento, retenção de talentos, onboarding, clima organizacional e T&D",
+    "financeiro": "acuracidade de DRE, fluxo de caixa, conciliação bancária, redução de inadimplência e prazo de fechamento",
+    "contabil": "conformidade fiscal, apuração de impostos, conciliação contábil e atendimento a auditorias",
+    "vendas": "taxa de conversão, ticket médio, atingimento de metas mensais, retenção de carteira e pipeline CRM",
+    "comercial": "prospecção B2B/B2C, funil de vendas, negociação de contratos e expansão de receita",
+    "logistica": "OTIF (entregas no prazo), acuracidade de inventário, giro de estoque e redução de avarias",
+    "tecnologia": "disponibilidade (uptime), redução de incidentes, automação de processos, entregas em sprint e qualidade de código",
+    "ti": "SLA de atendimento (N1/N2), resolução de chamados no primeiro contato e segurança da infraestrutura",
+    "administrativo": "padronização de processos, redução de retrabalho, organização documental e suporte à gestão",
+}
+
+
+def obter_kpis_area(titulo_vaga: str) -> str:
+    titulo_norm = normalizar(titulo_vaga)
+    for chave, kpis in METRICAS_POR_AREA.items():
+        if chave in titulo_norm:
+            return kpis
+    return "produtividade da equipe, cumprimento de prazos (SLA), redução de retrabalho e qualidade nas entregas"
 
 
 def gerar_kit_candidatura(
@@ -36,13 +58,13 @@ def gerar_kit_candidatura(
     missing_kw = match["missing_keywords"]
 
     foco_competencias = ", ".join((matched_kw + missing_kw)[:5]) or titulo
+    kpis_area = obter_kpis_area(titulo)
 
     # 1. Injobman — Resumo Profissional Adaptado para ATS
     resumo_adaptado = (
         f"Profissional com foco em {titulo}, reunindo sólida vivência prática em "
         f"{foco_competencias}. Histórico comprovado na execução eficiente de rotinas operacionais "
-        f"e estratégicas, melhoria contínua de processos e entrega de resultados alinhados às demandas "
-        f"de {empresa}."
+        f"e estratégicas, com atenção a indicadores como {kpis_area}, alinhados às demandas de {empresa}."
     )
     if resumo_atual:
         resumo_adaptado += f" ({resumo_atual.strip()[:180]})"

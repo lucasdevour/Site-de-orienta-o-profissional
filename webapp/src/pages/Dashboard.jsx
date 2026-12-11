@@ -49,6 +49,18 @@ export function calcularForcaCurriculo(dados) {
     dicas.push('Inclua sua Formação Acadêmica e cursos/certificações.');
   }
 
+  // Checagem automática de qualidade e formatação ATS (CVHelperBot)
+  const textoExp = `${dados.funcoes1 || ''} ${dados.funcoes2 || ''}`.trim();
+  if (textoExp.length > 20) {
+    const letrasMaiusculas = (textoExp.match(/[A-Z]/g) || []).length;
+    if (letrasMaiusculas / Math.max(textoExp.length, 1) > 0.55) {
+      dicas.push('Formatação: evite escrever toda a experiência em CAIXA ALTA (prejudica leitura humana e ATS).');
+    }
+    if (!/\d+/.test(textoExp)) {
+      dicas.push('Impacto RH: inclua ao menos 1 número/métrica nas experiências (ex: 30 clientes/dia, -15% tempo).');
+    }
+  }
+
   return { score: Math.min(100, pontos), dicas };
 }
 
@@ -61,6 +73,13 @@ export default function Dashboard() {
   const [salvando, setSalvando] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [alertas, setAlertas] = useState({ alerta_freq: 'diario', total_alto_match: 0, destaques: [], termo_monitorado: '' });
+  const [onboarding, setOnboarding] = useState({
+    momento: 'Buscando recolocação rápida',
+    meta90: '',
+    desafio: 'Não recebo retorno na Gupy',
+    disponibilidade: 'Imediata'
+  });
+  const [briefingGerado, setBriefingGerado] = useState('');
 
   useEffect(() => {
     const carregarDados = async () => {
@@ -277,6 +296,97 @@ export default function Dashboard() {
               ? 'Alertas pausados. Reative acima para receber destaques automáticos.'
               : 'Clique em "Ver Vagas com Match" para rodar uma varredura completa agora.'}
           </div>
+        )}
+      </div>
+
+      {/* Diagnóstico & Onboarding de Carreira (ai-consulting-onboarding) */}
+      <div className="glass-panel animate-slide-up" style={{ padding: '1.5rem', marginBottom: '2rem', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
+        <div style={{ marginBottom: '1rem' }}>
+          <span className="badge badge-purple" style={{ marginBottom: '0.4rem' }}>ONBOARDING & MENTORIA DE CARREIRA</span>
+          <h3 style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>
+            🧭 Diagnóstico Rápido & Plano de 90 Dias
+          </h3>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+            Responda 4 pontos rápidos para gerar seu briefing estratégico de busca de emprego ou sessão de orientação profissional.
+          </p>
+        </div>
+
+        <div className="grid-2" style={{ marginBottom: '0.85rem' }}>
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>Momento Profissional</label>
+            <select value={onboarding.momento} onChange={(e) => setOnboarding({ ...onboarding, momento: e.target.value })}>
+              <option>Buscando recolocação rápida</option>
+              <option>Empregado buscando salário/cargo melhor</option>
+              <option>Transição para outra área</option>
+              <option>Primeiro emprego / Estágio</option>
+            </select>
+          </div>
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>Maior Dificuldade Hoje</label>
+            <select value={onboarding.desafio} onChange={(e) => setOnboarding({ ...onboarding, desafio: e.target.value })}>
+              <option>Não recebo retorno na Gupy</option>
+              <option>Fico nervoso(a) ou travo na entrevista</option>
+              <option>Não sei adaptar o currículo para cada vaga</option>
+              <option>Quero mudar de área sem perder salário</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid-2" style={{ marginBottom: '1rem' }}>
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>Meta Principal (90 dias)</label>
+            <input
+              type="text"
+              value={onboarding.meta90}
+              onChange={(e) => setOnboarding({ ...onboarding, meta90: e.target.value })}
+              placeholder="Ex: Conseguir vaga Pleno CLT com salário de R$ 4.500"
+            />
+          </div>
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>Disponibilidade / Regime</label>
+            <input
+              type="text"
+              value={onboarding.disponibilidade}
+              onChange={(e) => setOnboarding({ ...onboarding, disponibilidade: e.target.value })}
+              placeholder="Ex: Imediata, Remoto ou Híbrido"
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            const cargo = formData.objetivo || 'seu cargo-alvo';
+            setBriefingGerado(
+              `📋 BRIEFING DE CARREIRA (${formData.nome || 'Candidato'})\n` +
+              `• Alvo: ${cargo} (${onboarding.disponibilidade})\n` +
+              `• Momento: ${onboarding.momento} | Meta 90 dias: ${onboarding.meta90 || 'Conquistar aprovação com alto Match'}\n` +
+              `• Foco Prioritário (${onboarding.desafio}):\n` +
+              `  1. Elevar Força do Currículo Base acima de 85% (atual: ${score}%).\n` +
+              `  2. Usar "Vagas & Match" -> gerar currículo sob medida com palavras-chave exatas para 3 a 5 vagas/semana.\n` +
+              `  3. Estudar os Gaps faltantes com Mini-Aulas + Quiz e treinar 2 perguntas STAR por voz antes de cada entrevista.`
+            );
+          }}
+        >
+          <Sparkles size={15} /> Gerar Meu Plano de Ação de 90 Dias
+        </button>
+
+        {briefingGerado && (
+          <pre style={{
+            marginTop: '1rem',
+            background: 'rgba(7, 11, 20, 0.72)',
+            border: '1px solid rgba(139, 92, 246, 0.35)',
+            borderRadius: '10px',
+            padding: '1rem',
+            whiteSpace: 'pre-wrap',
+            fontFamily: 'inherit',
+            fontSize: '0.84rem',
+            lineHeight: 1.55,
+            color: 'var(--text-primary)'
+          }}>
+            {briefingGerado}
+          </pre>
         )}
       </div>
 

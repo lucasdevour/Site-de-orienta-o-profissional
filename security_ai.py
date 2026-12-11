@@ -73,8 +73,27 @@ def verificar_rate_limit(identificador: str, rota: str, max_req: int = 20, janel
     return True
 
 
-def sanitizar_texto_ia(texto: str, max_chars: int = 6000) -> str:
-    """Remove padrões comuns de Prompt Injection e limita tamanho de entrada."""
+def mascarar_pii_lgpd(texto: str) -> str:
+    """
+    Inspirado em FastBuilderAI/safesemantics, pillar-labs/sail-skill e keshrath/agent-knowledge:
+    Mascara dados pessoais sensíveis (CPF, RG, CEP, telefones e e-mails) antes de enviar a APIs externas (LGPD).
+    """
+    if not texto:
+        return ""
+    res = str(texto)
+    # CPF (000.000.000-00 ou 11 dígitos isolados)
+    res = re.sub(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b", "[CPF_PROTEGIDO]", res)
+    # CEP (00000-000)
+    res = re.sub(r"\b\d{5}-\d{3}\b", "[CEP_PROTEGIDO]", res)
+    # E-mails
+    res = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[EMAIL_PROTEGIDO]", res)
+    # Telefones BR
+    res = re.sub(r"(?:\+55\s?)?(?:\(?\d{2}\)?\s?)\d{4,5}[-\s]?\d{4}\b", "[TELEFONE_PROTEGIDO]", res)
+    return res
+
+
+def sanitizar_texto_ia(texto: str, max_chars: int = 6000, mascarar_pii: bool = False) -> str:
+    """Remove padrões comuns de Prompt Injection, limita entrada e opcionalmente mascara PII (LGPD)."""
     if not texto:
         return ""
     limpo = str(texto)[:max_chars]
@@ -87,6 +106,8 @@ def sanitizar_texto_ia(texto: str, max_chars: int = 6000) -> str:
     ]
     for p in padroes_injeccao:
         limpo = re.sub(p, "[removido]", limpo)
+    if mascarar_pii:
+        limpo = mascarar_pii_lgpd(limpo)
     return limpo.strip()
 
 

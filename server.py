@@ -389,10 +389,10 @@ async def ia_otimizar_curriculo(request: Request, current_email: str = Depends(g
 Analise o currículo do candidato e a descrição da vaga (delimitada por ###).
 
 DADOS DO CANDIDATO:
-Momento: {sanitizar_texto_ia(dados_cv.get('situacao') or dados_cv.get('momento') or '', 200)}
-Objetivo: {sanitizar_texto_ia(dados_cv.get('objetivo') or dados_cv.get('resumo') or '', 500)}
-Experiências: {sanitizar_texto_ia(dados_cv.get('experiencias') or f"{dados_cv.get('cargo1', '')}: {dados_cv.get('funcoes1', '')} | {dados_cv.get('cargo2', '')}: {dados_cv.get('funcoes2', '')}", 2000)}
-Cursos/Extras: {sanitizar_texto_ia(f"{dados_cv.get('cursos', '')} {dados_cv.get('adicionais', '')}", 800)}
+Momento: {sanitizar_texto_ia(dados_cv.get('situacao') or dados_cv.get('momento') or '', 200, mascarar_pii=True)}
+Objetivo: {sanitizar_texto_ia(dados_cv.get('objetivo') or dados_cv.get('resumo') or '', 500, mascarar_pii=True)}
+Experiências: {sanitizar_texto_ia(dados_cv.get('experiencias') or f"{dados_cv.get('cargo1', '')}: {dados_cv.get('funcoes1', '')} | {dados_cv.get('cargo2', '')}: {dados_cv.get('funcoes2', '')}", 2000, mascarar_pii=True)}
+Cursos/Extras: {sanitizar_texto_ia(f"{dados_cv.get('cursos', '')} {dados_cv.get('adicionais', '')}", 800, mascarar_pii=True)}
 
 ### DESCRIÇÃO DA VAGA ###
 {desc_vaga}
@@ -447,12 +447,12 @@ REGRAS ANTI-ALUCINAÇÃO:
 - Evite clichês vazios de IA (ex: "apaixonado por desafios", "sinergia").
 
 CURRÍCULO ATUAL DO CANDIDATO:
-Nome: {sanitizar_texto_ia(form_data.get('nome') or 'Candidato', 120)}
-Objetivo atual: {sanitizar_texto_ia(form_data.get('objetivo') or '', 300)}
-Resumo atual: {sanitizar_texto_ia(form_data.get('resumo') or '', 600)}
-Habilidades: {sanitizar_texto_ia(form_data.get('habilidades') or '', 500)}
-Formação: {sanitizar_texto_ia(form_data.get('formacao') or '', 500)}
-Experiência 1: Cargo "{sanitizar_texto_ia(form_data.get('cargo1') or '', 120)}" na empresa "{sanitizar_texto_ia(form_data.get('empresa1') or '', 120)}" - Funções: {sanitizar_texto_ia(form_data.get('funcoes1') or '', 1000)}
+Nome: Candidato(a) (PII protegido)
+Objetivo atual: {sanitizar_texto_ia(form_data.get('objetivo') or '', 300, mascarar_pii=True)}
+Resumo atual: {sanitizar_texto_ia(form_data.get('resumo') or '', 600, mascarar_pii=True)}
+Habilidades: {sanitizar_texto_ia(form_data.get('habilidades') or '', 500, mascarar_pii=True)}
+Formação: {sanitizar_texto_ia(form_data.get('formacao') or '', 500, mascarar_pii=True)}
+Experiência 1: Cargo "{sanitizar_texto_ia(form_data.get('cargo1') or '', 120, mascarar_pii=True)}" na empresa "{sanitizar_texto_ia(form_data.get('empresa1') or '', 120, mascarar_pii=True)}" - Funções: {sanitizar_texto_ia(form_data.get('funcoes1') or '', 1000, mascarar_pii=True)}
 Experiência 2: Cargo "{sanitizar_texto_ia(form_data.get('cargo2') or '', 120)}" na empresa "{sanitizar_texto_ia(form_data.get('empresa2') or '', 120)}" - Funções: {sanitizar_texto_ia(form_data.get('funcoes2') or '', 1000)}
 Cursos: {sanitizar_texto_ia(form_data.get('cursos') or '', 500)}
 
@@ -644,6 +644,111 @@ Retorne APENAS um JSON válido (sem markdown ```json):
             f"Minha responsabilidade era garantir a entrega no prazo. Para isso, {resposta[:180].strip()}... "
             f"Como resultado, conseguimos melhorar o fluxo da equipe e evitar retrabalho.\""
         )
+    }
+
+
+# Gerador de Plano de Estudo + Mini-Aula + Quiz por Gap (Manavalan2517/ai-lms + education-agent-skills)
+@app.post("/api/ia/estudar-gap")
+async def ia_estudar_gap(request: Request, current_email: str = Depends(get_current_user)):
+    if not verificar_rate_limit(current_email, "ia_estudar_gap", max_req=25, janela_seg=300):
+        raise HTTPException(status_code=429, detail="Muitas requisições seguidas. Aguarde alguns minutos.")
+
+    data = await request.json()
+    gap = sanitizar_texto_ia(data.get("gap", ""), 120)
+    titulo_vaga = sanitizar_texto_ia(data.get("titulo_vaga", "Vaga Alvo"), 150)
+
+    if not gap:
+        raise HTTPException(status_code=400, detail="Informe a competência/gap que deseja estudar.")
+
+    prompt = f"""Você é um tutor corporativo prático no Brasil. O candidato quer conquistar a vaga "{titulo_vaga}", mas precisa dominar o tema "{gap}".
+Crie uma mini-aula objetiva + plano de estudo rápido + quiz de 3 perguntas de múltipla escolha.
+
+Retorne APENAS um JSON válido (sem markdown ```json):
+{{
+  "gap": "{gap}",
+  "resumo_rapido": "Explicação clara de como {gap} é cobrado na prática na rotina de {titulo_vaga} (3-4 linhas)",
+  "plano_estudo_passos": [
+    "Passo 1 (Fundamento prático em 30 min)",
+    "Passo 2 (Exercício mão na massa)",
+    "Passo 3 (Como demonstrar isso na entrevista)"
+  ],
+  "quiz": [
+    {{
+      "pergunta": "Pergunta prática 1 sobre {gap}",
+      "opcoes": ["Opção A", "Opção B", "Opção C"],
+      "correta_idx": 0,
+      "explicacao": "Por que esta resposta está correta"
+    }},
+    {{
+      "pergunta": "Pergunta prática 2 sobre {gap}",
+      "opcoes": ["Opção A", "Opção B", "Opção C"],
+      "correta_idx": 1,
+      "explicacao": "Explicação curta"
+    }},
+    {{
+      "pergunta": "Pergunta prática 3 sobre {gap}",
+      "opcoes": ["Opção A", "Opção B", "Opção C"],
+      "correta_idx": 2,
+      "explicacao": "Explicação curta"
+    }}
+  ]
+}}"""
+
+    conteudo = chamar_llm_seguro(
+        "Você é um tutor pedagógico prático em português do Brasil. Retorne apenas JSON válido.",
+        prompt,
+        temperature=0.3
+    )
+    if conteudo:
+        try:
+            limpo = conteudo.replace("```json", "").replace("```", "").strip()
+            return json.loads(limpo)
+        except Exception:
+            pass
+
+    return {
+        "gap": gap,
+        "resumo_rapido": (
+            f"Na função de {titulo_vaga}, '{gap}' costuma ser cobrado tanto na execução operacional diária "
+            f"quanto no acompanhamento de indicadores e resolução de problemas da área."
+        ),
+        "plano_estudo_passos": [
+            f"Pesquise um tutorial prático de 30 minutos sobre '{gap}' aplicado a {titulo_vaga}.",
+            f"Monte um mini-exemplo prático ou checklist demonstrando como você aplicaria '{gap}' no dia a dia.",
+            f"Prepare uma frase curta para a entrevista explicando o que você já estudou e como aplicou '{gap}'."
+        ],
+        "quiz": [
+            {
+                "pergunta": f"Em uma entrevista para {titulo_vaga}, qual a melhor forma de demonstrar domínio inicial em {gap}?",
+                "opcoes": [
+                    f"Explicar um exemplo prático de uso de {gap} e o resultado gerado",
+                    "Dizer apenas que conhece o termo na teoria sem dar contexto",
+                    "Evitar o assunto caso o gestor pergunte"
+                ],
+                "correta_idx": 0,
+                "explicacao": "Recrutadores valorizam aplicação prática conectada a resultados reais."
+            },
+            {
+                "pergunta": f"Qual erro deve ser evitado ao colocar '{gap}' no currículo para passar na Gupy?",
+                "opcoes": [
+                    "Contextualizar em qual atividade você utilizou",
+                    "Listar a palavra-chave sem nenhuma vivência ou estudo para sustentar na entrevista",
+                    "Relacionar com metas da área"
+                ],
+                "correta_idx": 1,
+                "explicacao": "Nunca inclua uma competência que você não consiga explicar na conversa técnica."
+            },
+            {
+                "pergunta": f"Como acelerar o aprendizado de '{gap}' antes da entrevista?",
+                "opcoes": [
+                    "Ler apenas definições longas sem praticar",
+                    "Criar um projeto ou simulação rápida resolvendo um problema real de " + titulo_vaga,
+                    "Decorar siglas sem entender o processo"
+                ],
+                "correta_idx": 1,
+                "explicacao": "Aprender resolvendo um caso real fixa o conhecimento e gera história STAR para a entrevista."
+            }
+        ]
     }
 
 
