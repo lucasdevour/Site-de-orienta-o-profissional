@@ -1,10 +1,38 @@
 import asyncio
 import os
 import re
+import time
 import urllib.parse
 import requests
 import unicodedata
 from bs4 import BeautifulSoup
+
+
+_CACHE_TTL_SEGUNDOS = 6 * 3600  # 6 horas
+_CACHE_MAX_ITENS = 200
+_BUSCA_CACHE = {}
+_ADZUNA_CACHE = {}
+
+
+def _cache_get(store: dict, key):
+    item = store.get(key)
+    if not item:
+        return None
+    ts, data = item
+    if (time.time() - ts) > _CACHE_TTL_SEGUNDOS:
+        store.pop(key, None)
+        return None
+    return [dict(v) for v in data]
+
+
+def _cache_set(store: dict, key, data: list):
+    if not data:
+        return
+    if len(store) >= _CACHE_MAX_ITENS:
+        # Remove a entrada mais antiga para manter consumo de RAM baixo
+        oldest_key = min(store.keys(), key=lambda k: store[k][0])
+        store.pop(oldest_key, None)
+    store[key] = (time.time(), [dict(v) for v in data])
 
 
 GITHUB_VAGAS_REPOS = [
@@ -32,10 +60,14 @@ def limpar_html(texto_html: str, max_len: int = 340) -> str:
 
 async def buscar_vagas_por_parametros(estado: str, cidade: str, termos_busca: list, raio: int):
     """
-    Scraper multi-fonte leve (douglasdcm/search-jobs + Argus style):
-    1. Vagas.com.br (por cidade e nacional).
-    2. Remotive Public API (vagas remotas reais via JSON, sem login).
+    Scraper multi-fonte leve com cache de 6 horas em memória.
     """
+    termos_norm = tuple(sorted(normalizar_texto(t).strip() for t in (termos_busca or []) if (t or "").strip()))
+    cache_key = (normalizar_texto(estado), normalizar_texto(cidade), termos_norm)
+    cached_all = _cache_get(_BUSCA_CACHE, cache_key)
+    if cached_all is not None:
+        return cached_all
+
     vagas_encontradas = []
     links_vistos = set()
 
@@ -150,46 +182,59 @@ async def buscar_vagas_por_parametros(estado: str, cidade: str, termos_busca: li
         except Exception as e:
             print(f"Erro ao consultar Vagas-Dev API: {e}")
 
-        # Busca complementar na API oficial Adzuna Brasil (todas as áreas, todo o Brasil)
+        # Busca complementar na API oficial Adzuna Brasil (todas as áreas, todo o Brasil) — com cache de 6h
         adzuna_id = (os.getenv("ADZUNA_APP_ID") or "").strip()
         adzuna_key = (os.getenv("ADZUNA_APP_KEY") or "").strip()
         if adzuna_id and adzuna_key:
-            try:
-                params_adz = {
-                    "app_id": adzuna_id,
-                    "app_key": adzuna_key,
-                    "results_per_page": 6,
-                    "what": termo_limpo,
-                    "content-type": "application/json",
-                }
-                if cidade_limpa and normalizar_texto(cidade_limpa) not in ("brasil", "remoto", "home office"):
-                    params_adz["where"] = cidade_limpa
-                url_adz = "https://api.adzuna.com/v1/api/jobs/br/search/1"
-                resp_adz = await loop.run_in_executor(
-                    None,
-                    lambda u=url_adz, p=params_adz: requests.get(u, params=p, timeout=6)
-                )
-                if resp_adz.status_code == 200:
-                    for j in resp_adz.json().get("results", [])[:5]:
-                        link_adz = j.get("redirect_url") or ""
-                        if not link_adz or link_adz in links_vistos:
-                            continue
-                        links_vistos.add(link_adz)
-                        empresa_adz = (j.get("company") or {}).get("display_name") or "Empresa no Brasil"
-                        local_adz = (j.get("location") or {}).get("display_name") or (cidade_limpa or "Brasil")
-                        vagas_encontradas.append({
-                            "plataforma": "Adzuna Brasil",
-                            "titulo": j.get("title") or termo_limpo,
-                            "empresa": empresa_adz,
-                            "descricao": limpar_html(j.get("description") or ""),
-                            "nivel": j.get("contract_time") or "Profissional",
-                            "link": link_adz,
-                            "cidade": local_adz,
-                            "termo": termo_limpo
-                        })
+            adz_key = (normalizar_texto(termo_limpo), normalizar_texto(cidade_limpa))
+            adz_cached = _cache_get(_ADZUNA_CACHE, adz_key)
+            if adz_cached is not None:
+                for v_adz in adz_cached:
+                    if v_adz["link"] not in links_vistos:
+                        links_vistos.add(v_adz["link"])
+                        vagas_encontradas.append(v_adz)
                         encontrou_no_termo += 1
-            except Exception as e:
-                print(f"Erro ao consultar Adzuna Brasil: {e}")
+            else:
+                try:
+                    params_adz = {
+                        "app_id": adzuna_id,
+                        "app_key": adzuna_key,
+                        "results_per_page": 6,
+                        "what": termo_limpo,
+                        "content-type": "application/json",
+                    }
+                    if cidade_limpa and normalizar_texto(cidade_limpa) not in ("brasil", "remoto", "home office"):
+                        params_adz["where"] = cidade_limpa
+                    url_adz = "https://api.adzuna.com/v1/api/jobs/br/search/1"
+                    resp_adz = await loop.run_in_executor(
+                        None,
+                        lambda u=url_adz, p=params_adz: requests.get(u, params=p, timeout=6)
+                    )
+                    if resp_adz.status_code == 200:
+                        adz_batch = []
+                        for j in resp_adz.json().get("results", [])[:5]:
+                            link_adz = j.get("redirect_url") or ""
+                            if not link_adz or link_adz in links_vistos:
+                                continue
+                            links_vistos.add(link_adz)
+                            empresa_adz = (j.get("company") or {}).get("display_name") or "Empresa no Brasil"
+                            local_adz = (j.get("location") or {}).get("display_name") or (cidade_limpa or "Brasil")
+                            item_adz = {
+                                "plataforma": "Adzuna Brasil",
+                                "titulo": j.get("title") or termo_limpo,
+                                "empresa": empresa_adz,
+                                "descricao": limpar_html(j.get("description") or ""),
+                                "nivel": j.get("contract_time") or "Profissional",
+                                "link": link_adz,
+                                "cidade": local_adz,
+                                "termo": termo_limpo
+                            }
+                            vagas_encontradas.append(item_adz)
+                            adz_batch.append(item_adz)
+                            encontrou_no_termo += 1
+                        _cache_set(_ADZUNA_CACHE, adz_key, adz_batch)
+                except Exception as e:
+                    print(f"Erro ao consultar Adzuna Brasil: {e}")
 
         # Busca complementar em repositórios brasileiros do GitHub (Tech Brasil)
         termo_norm_gh = normalizar_texto(termo_limpo)
@@ -279,4 +324,5 @@ async def buscar_vagas_por_parametros(estado: str, cidade: str, termos_busca: li
                 "termo": termo_limpo
             })
 
+    _cache_set(_BUSCA_CACHE, cache_key, vagas_encontradas)
     return vagas_encontradas
