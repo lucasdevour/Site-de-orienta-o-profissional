@@ -1,29 +1,61 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  --bg-color: #070b14;
-  --bg-secondary: #111a2e;
-  --bg-card: #152039;
-  --bg-card-hover: #1b2948;
+  --bg-color: #090d16;
+  --bg-secondary: #111827;
+  --bg-card: #141c2f;
+  --bg-card-hover: #19243b;
   --primary-color: #3b82f6;
   --primary-hover: #2563eb;
-  --accent-color: #8b5cf6;
+  --accent-color: #6366f1;
   --emerald-color: #10b981;
   --amber-color: #f59e0b;
   --rose-color: #f43f5e;
   --cyan-color: #06b6d4;
   --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --border-color: rgba(148, 163, 184, 0.14);
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border-color: rgba(148, 163, 184, 0.16);
   --border-glow: rgba(59, 130, 246, 0.45);
-  --glass-bg: rgba(17, 26, 46, 0.82);
+  --glass-bg: rgba(17, 24, 39, 0.88);
   --glass-border: rgba(255, 255, 255, 0.08);
-  --gradient-brand: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  --gradient-brand: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   --gradient-emerald: linear-gradient(135deg, #059669 0%, #10b981 100%);
-  --shadow-card: 0 10px 30px -5px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
   --radius-md: 12px;
   --radius-lg: 16px;
+}
+
+/* Acessibilidade: Focus-visible nítido, Skip Link e Reduced Motion */
+:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 1000;
+  background: #2563eb;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 * {

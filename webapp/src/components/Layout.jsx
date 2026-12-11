@@ -18,8 +18,9 @@ export default function Layout() {
 
   return (
     <div className="app-layout">
+      <a href="#app-main" className="skip-link">Pular para o conteúdo</a>
       {/* Sidebar (Desktop) / Bottom Dock (Mobile) */}
-      <nav className="bottom-dock glass-panel" style={{ borderRadius: 0 }}>
+      <nav aria-label="Menu principal" className="bottom-dock glass-panel" style={{ borderRadius: 0 }}>
         <div className="sidebar-brand">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{
@@ -103,7 +104,7 @@ export default function Layout() {
       </nav>
 
       {/* Main Content Area */}
-      <main className="app-content animate-fade-in">
+      <main id="app-main" tabIndex={-1} className="app-content animate-fade-in">
         <Outlet />
       </main>
     </div>
